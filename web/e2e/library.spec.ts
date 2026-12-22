@@ -306,13 +306,13 @@ test('evens out the volume of loud and quiet tracks', async ({ page }) => {
   await addFile(page, 'Baixa.wav', { seconds: 10, volume: 0.25 })
   await analysed(page)
   await page.getByRole('button', { name: 'Carregar Alta no deck A' }).click()
-  await expect.poll(lastGain).toBeLessThan(0.7)
+  await expect.poll(lastGain).toBeLessThan(1)
   const loud = (await lastGain())!
   await page.getByRole('button', { name: 'Carregar Baixa no deck A' }).click()
   await expect.poll(async () => (await lastGain())! / loud).toBeCloseTo(4, 1)
   await page.getByRole('button', { name: 'Ajustes' }).click()
   await page.getByLabel('Igualar o volume das músicas').click()
-  await expect.poll(lastGain).toBe(0.7)
+  await expect.poll(lastGain).toBe(1) // the volume fader is apart
 })
 
 test('a new track on a playing deck is read at once', async ({ page }) => {
