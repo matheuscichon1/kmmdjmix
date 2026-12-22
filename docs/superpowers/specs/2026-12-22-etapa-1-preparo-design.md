@@ -1,6 +1,6 @@
 # kmmdjmix, etapa 1: preparo do set
 
-Status: aguardando aprovação.
+Status: aprovado em 2026-12-22.
 
 Marcação: **[pedido]** foi dito por quem encomendou; **[aprovado]** foi proposto e
 aceito em conversa; **[decisão minha]** foi escolhido no desenho e pode ser vetado.
@@ -68,6 +68,10 @@ aprovadas em conversa (biblioteca, decks, mixer, ajuste, set e exportação).
 - Cada track é analisada em segundo plano: BPM, grid, tom (notação musical e
   Camelot), volume (LUFS) e forma de onda. A lista é utilizável durante a análise.
 - Busca, ordenação e filtros por BPM, tom, energia e tags.
+- Filtro "combinam com esta": mostra as tracks compatíveis no Camelot com a
+  escolhida, com o efeito ao lado: mesmo tom "mantém", +1 "sobe", -1 "relaxa",
+  troca de letra "muda o clima". O 12 e o 1 são vizinhos.
+- Tom de leitura duvidosa aparece com "?" até ser corrigido ou confirmado.
 - Energia: nota de 1 a 5, dada pela pessoa. Tags: livres.
 - BPM e tom editáveis. No grid: marcar o primeiro tempo, deslocar, dobrar ou
   dividir o BPM, e bater o tempo (tap).
@@ -80,6 +84,8 @@ aprovadas em conversa (biblioteca, decks, mixer, ajuste, set e exportação).
 
 - Dois decks: play/pause, cue, onda geral e ampliada, pitch (±8, ±16, ±50%),
   key lock, sync (tempo e fase), 8 hot cues, loops de 1/2 a 32 tempos.
+- O deck mostra o tom resultante: muda com o pitch sem key lock e com a mudança
+  de semitons, arredondado ao semitom mais próximo.
 - Mixer: ganho, EQ de 3 bandas com corte total, filtro (passa-baixa/passa-alta),
   faders, crossfader, medidores de nível e limitador na saída geral.
 - Atalhos de teclado para as ações principais.
