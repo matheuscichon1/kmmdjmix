@@ -1,6 +1,7 @@
 # kmmdjmix, etapa 1: preparo do set
 
-Status: aprovado em 2026-12-22.
+Status: aprovado em 2026-12-22. Ampliado no mesmo dia com as 14 funções da seção
+"Funções acrescentadas" **[pedido]**.
 
 Marcação: **[pedido]** foi dito por quem encomendou; **[aprovado]** foi proposto e
 aceito em conversa; **[decisão minha]** foi escolhido no desenho e pode ser vetado.
@@ -25,8 +26,8 @@ WAV, com as transições soando no arquivo como soaram no app.
 
 ### Fora da etapa 1
 
-Rekordbox, MIDI/HID, saída de fone separada, gravação ao vivo dos decks, contas
-e sincronização, streamings, separação de vocal/instrumental, celular e tablet.
+Rekordbox, MIDI/HID, saída de fone separada, contas e sincronização, streamings,
+celular e tablet.
 
 ### Seria um fracasso se
 
@@ -46,8 +47,10 @@ e sincronização, streamings, separação de vocal/instrumental, celular e tabl
 
 ## O que a pessoa vê e faz
 
-Duas telas, **Mixar** e **Set**, com a biblioteca à esquerda em ambas. Interface
-em português, tema escuro **[decisão minha]**.
+Duas telas, **Mixar** e **Set**. Na Mixar, decks no alto, mixer no centro e
+biblioteca embaixo, como nos programas de DJ já consolidados **[pedido]**; isso
+substitui a posição da biblioteca no esboço abaixo. Interface em português, tema
+escuro **[decisão minha]**.
 
 ```
 MIXAR                                   SET
@@ -131,6 +134,28 @@ BPM alvo sem alterar o tom e mudança de tom em semitons.
 - Salvamento automático no navegador a cada mudança.
 - Backup manual em um arquivo (biblioteca, cues, ajustes e sets, sem o áudio) e
   restauração. O app lembra de fazê-lo após 7 dias com mudanças sem backup.
+
+## Funções acrescentadas
+
+Todas **[pedido]**; o comportamento descrito é **[decisão minha]**. Nenhuma usa
+servidor.
+
+| # | Função | Comportamento | Entrega |
+|---|---|---|---|
+| 1 | O que toco agora? | Ordena a biblioteca pelo que combina com um deck (tom, BPM, energia) e diz o motivo | 1B |
+| 8 | Volume igualado | Ganho por track até -14 LUFS, sem passar de -1 dBTP; pode ser desligado | 1B |
+| 13 | Conferência | Lista arquivo ausente, repetido, com erro ou de baixa qualidade, e BPM ou tom por conferir | 1B |
+| 14 | Histórico | Grava o que tocou só enquanto um show está aberto, com nome da casa e horário | 1B |
+| 6 | Cues automáticos | Sugere intro, quebra, drop e final; a pessoa corrige | 1C |
+| 10 | Gravar a mixagem | WAV da saída geral, com tracklist e horários | 1C |
+| 11 | FX | Eco, reverb e filtro no tempo da música | 1C |
+| 12 | Modo palco | Letras grandes, e trava contra cliques acidentais | 1C |
+| 2 | Curva do set | Energia e BPM do começo ao fim | 1D |
+| 3 | Set por duração | Propõe uma ordem para uma duração e faixa de BPM | 1D |
+| 4 | Ensaio de transições | Toca só as passagens | 1D |
+| 5 | Plano B | Até três alternativas por posição do set | 1D |
+| 7 | Edit rápido | Estender, cortar ou repetir compassos e exportar | 1E |
+| 9 | Vocal e instrumental | Só entra se um teste mostrar que cabe no navegador | 1E |
 
 ## Limites
 
