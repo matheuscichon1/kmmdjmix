@@ -1,0 +1,55 @@
+import { camelot } from './camelot'
+import { DEFAULT_SETTINGS } from './types'
+import type { Settings, Show, Track } from './types'
+
+const APP = 'kmmdjmix'
+const VERSION = 1
+
+export type Backup = { tracks: Track[]; shows: Show[]; settings: Settings }
+
+export const writeBackup = (backup: Backup) =>
+  JSON.stringify({ app: APP, version: VERSION, ...backup })
+
+/** Null when the text is not a backup this version understands. */
+export function readBackup(text: string): Backup | null {
+  try {
+    const data = JSON.parse(text)
+    if (data?.app !== APP || data.version !== VERSION) return null
+    if (!Array.isArray(data.tracks) || !Array.isArray(data.shows)) return null
+    if (!data.tracks.every(isTrack) || !data.shows.every(isShow)) return null
+    return {
+      tracks: data.tracks,
+      shows: data.shows,
+      settings: { ...DEFAULT_SETTINGS, ...data.settings },
+    }
+  } catch {
+    return null
+  }
+}
+
+const isNumberOrNull = (value: unknown) => value === null || Number.isFinite(value)
+
+function isTrack(value: Partial<Track> | null) {
+  return (
+    typeof value?.id === 'string' &&
+    typeof value.title === 'string' &&
+    typeof value.artist === 'string' &&
+    Array.isArray(value.places) &&
+    Array.isArray(value.tags) &&
+    ['new', 'ready', 'error'].includes(value.status ?? '') &&
+    [value.bpm, value.firstBeat, value.lufs, value.peak, value.energy].every(isNumberOrNull) &&
+    (value.key === null || /^\d+[AB]$/.test(camelot(value.key ?? NaN)))
+  )
+}
+
+const isShow = (value: Partial<Show> | null) =>
+  typeof value?.id === 'string' && typeof value.place === 'string' && Array.isArray(value.played)
+
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000
+
+/** True when changes have gone a week without a backup. */
+export function needsBackup({ backedUpAt, changedAt }: Settings, tracks: Track[], now: number) {
+  if (changedAt === null || (backedUpAt !== null && changedAt <= backedUpAt)) return false
+  const since = backedUpAt ?? tracks.reduce((first, { addedAt }) => Math.min(first, addedAt), now)
+  return now - since > WEEK_MS
+}

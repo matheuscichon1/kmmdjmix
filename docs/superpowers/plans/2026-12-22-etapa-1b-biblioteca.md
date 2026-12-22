@@ -32,10 +32,10 @@
 
 ## Tarefas
 
-- [ ] **1. Análise em Rust.** Testes: BPM de 70 a 180 com erro até 0,05 (aceitando metade ou dobro) e batida até 10 ms; Lá menor e Dó maior; LUFS de um seno conhecido; silêncio não quebra; andamento que muda dá `steady = false`.
-- [ ] **2. Regras puras em TypeScript.** Camelot (12 vizinho do 1), faixa de BPM preferida, sugestão com motivo, conferência, AIFF.
-- [ ] **3. Guardar e abrir.** Pasta e arquivo soltos, mesma música em dois lugares vira uma, pasta ausente deixa a música em cinza, reabrir preserva tudo, backup e restauração.
-- [ ] **4. Tela.** Colunas BPM, tom, energia, tags; ordenar, filtrar, corrigir; "O que toco agora?"; volume igualado; tom resultante no deck; conferência; histórico.
+- [x] **1. Análise em Rust.** Testes: BPM de 70 a 180 com erro até 0,05 (aceitando metade ou dobro) e batida até 10 ms; Lá menor e Dó maior; LUFS de um seno conhecido; silêncio não quebra; andamento que muda dá `steady = false`.
+- [x] **2. Regras puras em TypeScript.** Camelot (12 vizinho do 1), faixa de BPM preferida, sugestão com motivo, conferência, AIFF.
+- [x] **3. Guardar e abrir.** Pasta e arquivo soltos, mesma música em dois lugares vira uma, pasta ausente deixa a música em cinza, reabrir preserva tudo, backup e restauração.
+- [x] **4. Tela.** Colunas BPM, tom, energia, tags; ordenar, filtrar, corrigir; "O que toco agora?"; volume igualado; tom resultante no deck; conferência; histórico.
 - [ ] **5. Fechamento.** Todas as suítes, análise com deck tocando sem falhas, telas em 1280 e 1920, link atualizado.
 
 ## Foco da revisão
@@ -45,3 +45,11 @@
 - Arquivo corrompido no meio de uma pasta grande.
 - Biblioteca de milhares de músicas: rolagem e busca.
 - Restaurar um backup de outra versão ou de outro programa.
+
+## Decisões tomadas na construção
+
+- **A leitura de BPM e tom espera enquanto um deck toca ou um show está aberto.** Em teste, ler músicas causou falhas de áudio. A exceção é a música que está em um deck, fora de show.
+- **Só uma aba abre a biblioteca.** Duas sobrescreveriam as mudanças uma da outra.
+- **Tabela própria em vez da do Astryx.** Com botões nas linhas, a do Astryx desenha todas: 5 mil músicas levavam 19 s.
+- **A identidade inclui o final e o tamanho do som**, para que duas versões com o mesmo começo não virem uma.
+- **Playlists não entraram.** As tags cobrem parte disso; os sets vêm na 1D.

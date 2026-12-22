@@ -1,6 +1,6 @@
 /target
 node_modules/
 web/dist/
-web/public/engine.wasm
+web/public/*.wasm
 web/test-results/
 web/playwright-report/

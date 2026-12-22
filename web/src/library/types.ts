@@ -1,0 +1,55 @@
+/** Where a file was seen. A track can be in several places. */
+export type Place = {
+  /** A folder's id, or null for a file opened on its own. */
+  folder: string | null
+  path: string
+  size: number
+  modified: number
+}
+
+export type TrackError = 'unreadable' | 'tooLong'
+
+export type Track = {
+  /** Comes from the sound itself, so it survives renaming and moving. */
+  id: string
+  title: string
+  artist: string
+  seconds: number
+  format: string
+  kbps: number
+  lossless: boolean
+  places: Place[]
+  /** `new` tracks wait for analysis. */
+  status: 'new' | 'ready' | 'error'
+  error?: TrackError
+  bpm: number | null
+  /** Seconds of the first bar line. */
+  firstBeat: number | null
+  steady: boolean
+  /** 0 to 11 major from C, 12 to 23 minor. */
+  key: number | null
+  keySure: boolean
+  /** The person set or confirmed it, so analysis must leave it alone. */
+  bpmChecked: boolean
+  keyChecked: boolean
+  lufs: number | null
+  /** dBTP. */
+  peak: number | null
+  energy: number | null
+  tags: string[]
+  addedAt: number
+}
+
+export type Folder = { id: string; name: string; handle: FileSystemDirectoryHandle }
+
+export type Played = { track: string; title: string; artist: string; at: number }
+export type Show = { id: string; place: string; startedAt: number; endedAt: number | null; played: Played[] }
+
+/** The octave tempos are shown in, as its lower end. */
+export type Settings = { lowestBpm: number; evenVolume: boolean; backedUpAt: number | null; changedAt: number | null }
+export const DEFAULT_SETTINGS: Settings = {
+  lowestBpm: 85,
+  evenVolume: true,
+  backedUpAt: null,
+  changedAt: null,
+}

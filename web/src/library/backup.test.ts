@@ -1,0 +1,40 @@
+import { expect, test } from 'vitest'
+import { needsBackup, readBackup, writeBackup } from './backup'
+import { DEFAULT_SETTINGS } from './types'
+
+const track = {
+  id: 'a', title: 'Lua', artist: '', seconds: 1, format: 'MP3', kbps: 320, lossless: false,
+  places: [], status: 'ready' as const, bpm: 124, firstBeat: 0, steady: true, key: 21, keySure: true,
+  bpmChecked: true, keyChecked: false, lufs: null, peak: null, energy: 4, tags: ['praia'], addedAt: 0,
+}
+
+test('a backup comes back as it was', () => {
+  const backup = { tracks: [track], shows: [], settings: DEFAULT_SETTINGS }
+  expect(readBackup(writeBackup(backup))).toEqual(backup)
+})
+
+test('refuses anything else', () => {
+  const good = JSON.parse(writeBackup({ tracks: [track], shows: [], settings: DEFAULT_SETTINGS }))
+  for (const bad of [
+    'x', 'null', '{}',
+    JSON.stringify({ ...good, app: 'outro' }),
+    JSON.stringify({ ...good, version: 99 }),
+    JSON.stringify({ ...good, tracks: [{ id: 'a' }] }),
+    JSON.stringify({ ...good, tracks: [{ ...track, bpm: 'rápido' }] }),
+    JSON.stringify({ ...good, tracks: [{ ...track, key: 'Am' }] }),
+  ])
+    expect(readBackup(bad)).toBeNull()
+})
+
+test('reminds about a backup after a week with changes', () => {
+  const day = 86_400_000
+  const now = 100 * day
+  const needs = (backedUpAt: number | null, changedAt: number | null, addedAt: number) =>
+    needsBackup({ ...DEFAULT_SETTINGS, backedUpAt, changedAt }, [{ ...track, addedAt }], now)
+  expect(needs(null, null, 0)).toBe(false)
+  expect(needs(null, now, now - 6 * day)).toBe(false)
+  expect(needs(null, now, now - 8 * day)).toBe(true)
+  expect(needs(now - 8 * day, now - 9 * day, 0)).toBe(false)
+  expect(needs(now - 8 * day, now - day, 0)).toBe(true)
+  expect(needs(now - 6 * day, now - day, 0)).toBe(false)
+})

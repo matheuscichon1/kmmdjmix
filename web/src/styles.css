@@ -83,9 +83,36 @@ body { margin: 0; background: #0b0b0c; color: #f2f2f3; }
 .volumes .astryx-slider-control[data-orientation='vertical'] { height: 190px; }
 .ends { display: flex; justify-content: space-between; font-weight: 800; }
 
-.library { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; background: var(--color-background-surface); }
-.library-bar { display: flex; gap: 10px; padding: 10px 12px; }
-.rows { overflow: auto; }
+.library { display: grid; grid-template-rows: auto auto minmax(0, 1fr); min-height: 0; background: var(--color-background-surface); }
+.library-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px 6px; }
+.spacer { flex: 1; }
+.library-status { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; min-height: 28px; padding: 0 12px 6px; color: var(--color-text-secondary); }
+.library-status [role='alert'] { color: var(--color-text-primary); }
+.folder { display: flex; align-items: center; gap: 4px; }
+.rows { min-height: 0; overflow: auto; font-variant-numeric: tabular-nums; }
+.rows table { width: 100%; min-width: 960px; table-layout: fixed; border-collapse: separate; border-spacing: 0; }
+.rows th { position: sticky; top: 0; z-index: 1; height: 32px; padding: 0 10px; text-align: start; font-weight: 600; color: var(--color-text-secondary); background: #242427; }
+.rows th button { padding: 0; border: 0; font: inherit; color: inherit; background: none; cursor: pointer; }
+.rows th button:hover { color: var(--color-text-primary); }
+.rows th button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
+/* Fixed, so the table knows which rows are in view without measuring. */
+.rows td { height: 36px; padding: 0 10px; box-sizing: border-box; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.rows tbody tr { height: 36px; }
+.rows tbody tr:hover { background: #242427; }
+.away { color: var(--color-text-secondary); opacity: 0.7; }
+.on-deck { color: #0b0b0c; font-weight: 800; }
+.on-deck-A { background: #ff7a33; }
+.on-deck-B { background: #4aa8ff; }
+
+.form { display: grid; gap: 14px; padding: 4px 20px 20px; font-family: 'Archivo Variable', system-ui, sans-serif; font-size: 0.875rem; }
+.form p, .form h3, .form ul { margin: 0; }
+.form h3 { font-size: 1rem; }
+.form ul { padding: 0; list-style: none; }
+.form li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0; }
+.form-row { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.energy { display: grid; gap: 6px; }
+.hint { color: var(--color-text-secondary); }
+.finding { display: grid; gap: 4px; }
 .load { display: flex; gap: 6px; }
 
 @media (max-width: 1000px) {

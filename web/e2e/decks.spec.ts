@@ -8,8 +8,11 @@ const deck = (page: Page, id: 'A' | 'B') => page.getByRole('region', { name: `De
 async function choose(page: Page, id: 'A' | 'B', name: string, options: WavOptions) {
   const file = { name, mimeType: 'audio/wav', buffer: Buffer.from(makeWav(options)) }
   await deck(page, id).locator('input[type=file]').setInputFiles(file)
-  await expect(deck(page, id).getByText(name)).toBeVisible()
+  await shows(page, id, name.replace(/\.wav$/, '').trim())
 }
+
+const shows = (page: Page, id: 'A' | 'B', title: string) =>
+  expect(deck(page, id).locator('.track')).toHaveText(title)
 
 const position = async (page: Page, id: 'A' | 'B') =>
   Number(await deck(page, id).getByRole('slider', { name: 'Posição' }).getAttribute('aria-valuenow'))
@@ -39,7 +42,7 @@ test('loads, plays and changes speed', async ({ page }) => {
 
 test('sync explains missing BPM', async ({ page }) => {
   await choose(page, 'A', 'a.wav', { seconds: 20 })
-  await choose(page, 'B', 'b.wav', { seconds: 20 })
+  await choose(page, 'B', 'b.wav', { seconds: 21 })
   await deck(page, 'B').getByRole('button', { name: 'Sincronizar' }).click()
   await expect(
     page.getByText('Informe o BPM e marque o tempo 1 nos dois decks.', { exact: true }),
@@ -86,11 +89,11 @@ test('bad file keeps previous track', async ({ page }) => {
     .locator('input[type=file]')
     .setInputFiles({ name: 'ruim.mp3', mimeType: 'audio/mpeg', buffer: Buffer.from('nada') })
   await expect(
-    page.getByText('Não consegui abrir este arquivo. Tente MP3, WAV, FLAC ou M4A.', {
+    page.getByText('Não consegui abrir este arquivo. Tente MP3, WAV, AIFF, FLAC ou M4A.', {
       exact: true,
     }),
   ).toBeVisible()
-  await expect(deck(page, 'A').getByText('boa.wav')).toBeVisible()
+  await shows(page, 'A', 'boa')
   await expect(deck(page, 'A').getByRole('button', { name: 'Tocar' })).toBeEnabled()
 })
 
@@ -102,14 +105,14 @@ test('accepts a dropped file', async ({ page }) => {
     return transfer
   }, bytes)
   await deck(page, 'B').dispatchEvent('drop', { dataTransfer: data })
-  await expect(deck(page, 'B').getByText('solta.wav')).toBeVisible()
+  await shows(page, 'B', 'solta')
 })
 
 test('works with keyboard only', async ({ page }) => {
   await choose(page, 'A', 'a.wav', { seconds: 20 })
-  await choose(page, 'B', 'b.wav', { seconds: 20 })
+  await choose(page, 'B', 'b.wav', { seconds: 21 })
   const reached = new Set<string>()
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 50; i++) {
     await page.keyboard.press('Tab')
     reached.add(
       await page.evaluate(() => {
@@ -170,7 +173,7 @@ test('a bad file chosen during a good load leaves the right name', async ({ page
   await expect(deck(page, 'A').getByRole('button', { name: 'Tocar' })).toBeDisabled()
   await input.setInputFiles({ name: 'x.mp3', mimeType: 'audio/mpeg', buffer: Buffer.from('x') })
   await expect(deck(page, 'A').getByText('Não consegui abrir este arquivo.')).toBeVisible()
-  await expect(deck(page, 'A').getByText('nova.wav')).toBeVisible()
+  await shows(page, 'A', 'nova')
   await expect(deck(page, 'A').getByText('de 4:10,0')).toBeVisible()
 })
 
@@ -216,16 +219,18 @@ test('fixing the BPM clears the old warning', async ({ page }) => {
 
 test('tracks go from the list to a deck', async ({ page }) => {
   const list = page.getByRole('region', { name: 'Músicas' })
-  const file = (name: string) => ({
+  const file = (name: string, chord: number[]) => ({
     name,
     mimeType: 'audio/wav',
-    buffer: Buffer.from(makeWav({ seconds: 2 })),
+    buffer: Buffer.from(makeWav({ seconds: 2, chord })),
   })
-  await list.locator('input[type=file]').setInputFiles([file('Lua.wav'), file('Sol.wav')])
+  await list.locator('input[type=file]').setInputFiles([file('Lua.wav', [440]), file('Sol.wav', [550])])
   await list.getByRole('button', { name: 'Carregar Sol no deck B' }).click()
-  await expect(deck(page, 'B').getByText('Sol.wav')).toBeVisible()
-  await expect(list.getByRole('row', { name: /Sol/ }).locator('strong')).toHaveText('B')
-  await expect(list.getByRole('row', { name: /Lua/ }).locator('strong')).toHaveText('')
+  await shows(page, 'B', 'Sol')
+  const load = (title: string) =>
+    list.getByRole('button', { name: `Carregar ${title} no deck B` })
+  await expect(load('Sol')).toHaveAttribute('aria-pressed', 'true')
+  await expect(load('Lua')).toHaveAttribute('aria-pressed', 'false')
   await list.getByLabel('Buscar música').fill('lua')
   await expect(list.getByRole('row', { name: /Sol/ })).toHaveCount(0)
   await expect(list.getByRole('row', { name: /Lua/ })).toBeVisible()
@@ -235,7 +240,7 @@ test('a track opened on a deck joins the list once', async ({ page }) => {
   await choose(page, 'A', 'a.wav', { seconds: 2 })
   const load = page.getByRole('button', { name: 'Carregar a no deck B' })
   await load.click()
-  await expect(deck(page, 'B').getByText('a.wav')).toBeVisible()
+  await shows(page, 'B', 'a')
   await expect(load).toHaveCount(1)
 })
 

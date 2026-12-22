@@ -4,20 +4,24 @@ import { NumberInput } from '@astryxdesign/core/NumberInput'
 import { Slider } from '@astryxdesign/core/Slider'
 import { Switch } from '@astryxdesign/core/Switch'
 import { TextInput } from '@astryxdesign/core/TextInput'
-import { useImperativeHandle, useRef, useState } from 'react'
+import { useEffect, useImperativeHandle, useRef, useState } from 'react'
 import type { DragEvent, Ref } from 'react'
 import type { EngineClient } from './audio/client'
 import { DecodeError } from './audio/decode'
 import type { DeckId } from './audio/protocol'
 import type { Waveform } from './audio/waveform'
 import { MovingWaveform, OverviewWaveform } from './DeckWaveform'
-import { clock } from './format'
+import { clock, formatBpm, parseBpm } from './format'
+import { camelot, keyName, shiftKey } from './library/camelot'
+import type { TrackEdit } from './library/library'
+import type { Track } from './library/types'
 import { useDeckState } from './useDeckState'
 
 type Message = { status: 'info' | 'error'; text: string }
 
 const MESSAGES = {
-  unreadable: 'Não consegui abrir este arquivo. Tente MP3, WAV, FLAC ou M4A.',
+  unreadable: 'Não consegui abrir este arquivo. Tente MP3, WAV, AIFF, FLAC ou M4A.',
+  missing: 'Não encontrei o arquivo desta música. O pendrive ou a pasta está conectado?',
   tooLong: 'Esta track tem mais de 20 minutos, o limite atual.',
   noGrid: 'Informe o BPM e marque o tempo 1 nos dois decks.',
   outOfRange: 'Os BPMs são distantes demais para sincronizar.',
@@ -38,62 +42,66 @@ const percent = new Intl.NumberFormat('pt-BR', {
 })
 const formatSpeed = (speed: number) => `${percent.format(speed)}%`
 
-/** Accepts both 124,5 and 124.5. Returns undefined for anything else. */
-function parseBpm(text: string) {
-  const bpm = Number(text.trim().replace(',', '.'))
-  return bpm > 0 && Number.isFinite(bpm) ? bpm : undefined
-}
+export type DeckHandle = { load: (track: Track) => void }
 
-const bpmFormat = new Intl.NumberFormat('pt-BR', {
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-})
-
-export type DeckHandle = { load: (file: File) => void }
+/** The deck's track as it sounds now, with speed and semitones applied. */
+export type Sounding = { bpm: number | null; key: number | null }
 
 type Props = {
   ref: Ref<DeckHandle>
   id: DeckId
   client: EngineClient
-  onLoaded: (file: File) => void
+  track: Track | undefined
+  /** Adds a file to the library. Undefined when it cannot be read. */
+  onFile: (file: File) => Promise<Track | undefined>
+  onOpen: (id: string) => Promise<File | null>
+  onLoaded: (id: string) => void
+  onEdit: (id: string, edit: TrackEdit) => void
+  onSound: (sounding: Sounding) => void
 }
 
-export function DeckPanel({ ref, id, client, onLoaded }: Props) {
+export function DeckPanel({ ref, id, client, track, onFile, onOpen, onLoaded, onEdit, onSound }: Props) {
   const state = useDeckState(client, id)
-  const [name, setName] = useState('')
   const [wave, setWave] = useState<Waveform>()
+  const [loads, setLoads] = useState(0)
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState<Message>()
   const [speed, setSpeed] = useState(0)
   const [reach, setReach] = useState(NORMAL_REACH)
   const [keyLock, setKeyLock] = useState(true)
   const [semitones, setSemitones] = useState(0)
-  const [bpm, setBpm] = useState('')
-  const [firstBeat, setFirstBeat] = useState<number>()
+  /** What is being typed, until it is left. */
+  const [typedBpm, setTypedBpm] = useState<string>()
   const [scrubbing, setScrubbing] = useState<number>()
   const [dragging, setDragging] = useState(false)
   const latestLoad = useRef(0)
   const fileInput = useRef<HTMLInputElement>(null)
 
+  const name = track ? [track.title, track.artist].filter(Boolean).join(' – ') : ''
   const loaded = state?.loaded ?? false
   const playing = state?.playing ?? false
   const duration = loaded ? state!.duration : 0
   const position = scrubbing ?? (loaded ? state!.position : 0)
 
-  async function load(file: File | undefined) {
-    if (!file) return
+  async function load(source: File | Track | undefined) {
+    if (!source) return
     const turn = ++latestLoad.current
     setLoading(true)
     setMessage(undefined)
     try {
+      const next = source instanceof File ? await onFile(source) : source
+      const file = source instanceof File ? source : await onOpen(source.id)
+      if (!file || !next) {
+        if (turn === latestLoad.current) setMessage({ status: 'error', text: MESSAGES.missing })
+        return
+      }
       // The name follows what is on the deck, even when a newer choice fails.
       const loadedWave = await client.load(id, file)
       if (loadedWave) {
         setWave(loadedWave)
-        onLoaded(file)
-        setName(file.name)
-        setBpm('')
-        setFirstBeat(undefined)
+        setTypedBpm(undefined)
+        setLoads((count) => count + 1)
+        onLoaded(next.id)
       }
     } catch (error) {
       const reason = error instanceof DecodeError ? error.reason : 'unreadable'
@@ -103,7 +111,7 @@ export function DeckPanel({ ref, id, client, onLoaded }: Props) {
     }
   }
 
-  useImperativeHandle(ref, () => ({ load: (file) => void load(file) }))
+  useImperativeHandle(ref, () => ({ load: (track) => void load(track) }))
 
   function drop(event: DragEvent) {
     event.preventDefault()
@@ -111,22 +119,32 @@ export function DeckPanel({ ref, id, client, onLoaded }: Props) {
     void load(event.dataTransfer.files[0])
   }
 
-  const parsedBpm = parseBpm(bpm)
-  const grid =
-    parsedBpm && firstBeat !== undefined ? { bpm: parsedBpm, firstBeat } : null
+  const bpm = track?.bpm ?? null
+  const firstBeat = track?.firstBeat ?? null
+  const grid = bpm !== null && firstBeat !== null ? { bpm, firstBeat } : null
+
+  // The engine forgets the beats with each new track.
+  useEffect(() => {
+    const grid = bpm !== null && firstBeat !== null ? { bpm, firstBeat } : null
+    void client.send({ type: 'grid', deck: id, grid })
+  }, [client, id, bpm, firstBeat, loads])
+
+  const rate = 1 + speed / 100
+  const soundingBpm = bpm === null ? null : bpm * rate
+  const shift = semitones + (keyLock ? 0 : 12 * Math.log2(rate))
+  const soundingKey = track?.key == null ? null : shiftKey(track.key, shift)
+  useEffect(() => onSound({ bpm: soundingBpm, key: soundingKey }), [onSound, soundingBpm, soundingKey])
 
   function seek(seconds: number) {
     setScrubbing(seconds)
     void client.send({ type: 'seek', deck: id, seconds }).then(() => setScrubbing(undefined))
   }
 
-  function changeGrid(bpmText: string, beat: number | undefined) {
-    setBpm(bpmText)
-    setFirstBeat(beat)
+  function typeBpm(text: string) {
+    setTypedBpm(text)
     setMessage(undefined)
-    const value = parseBpm(bpmText)
-    const grid = value && beat !== undefined ? { bpm: value, firstBeat: beat } : null
-    void client.send({ type: 'grid', deck: id, grid })
+    const value = parseBpm(text)
+    if (track && value) onEdit(track.id, { bpm: value })
   }
 
   function changeSpeed(value: number) {
@@ -171,7 +189,7 @@ export function DeckPanel({ ref, id, client, onLoaded }: Props) {
             ref={fileInput}
             type="file"
             hidden
-            accept="audio/*,.mp3,.wav,.flac,.m4a,.aac"
+            accept="audio/*,.mp3,.wav,.flac,.m4a,.aac,.aif,.aiff"
             onChange={(event) => {
               void load(event.target.files?.[0])
               event.target.value = '' // so the same file can be chosen again
@@ -184,9 +202,16 @@ export function DeckPanel({ ref, id, client, onLoaded }: Props) {
         </p>
         <p className="tempo">
           <span className="bpm">
-            {parsedBpm ? bpmFormat.format(parsedBpm * (1 + speed / 100)) : '–'}
+            {soundingBpm === null ? '–' : formatBpm(soundingBpm)}
           </span>
           <span className="total">BPM</span>
+        </p>
+        <p className="tempo" title={soundingKey === null ? undefined : keyName(soundingKey)}>
+          <span className="bpm">
+            {soundingKey === null ? '–' : camelot(soundingKey)}
+            {track && !track.keySure && !track.keyChecked && '?'}
+          </span>
+          <span className="total">Tom</span>
         </p>
         <span className="letter" aria-hidden="true">
           {id}
@@ -262,15 +287,19 @@ export function DeckPanel({ ref, id, client, onLoaded }: Props) {
         <TextInput
           label="BPM"
           inputMode="decimal"
-          width={64}
-          value={bpm}
+          width={76}
+          value={typedBpm ?? (bpm === null ? '' : formatBpm(bpm))}
           isDisabled={!loaded}
-          onChange={(text) => changeGrid(text, firstBeat)}
+          onChange={typeBpm}
+          onEnter={() => setTypedBpm(undefined)}
         />
         <Button
           label="Marcar tempo 1 aqui"
           isDisabled={!loaded}
-          onClick={() => changeGrid(bpm, position)}
+          onClick={() => {
+            setMessage(undefined)
+            if (track) onEdit(track.id, { firstBeat: position })
+          }}
         />
         <NumberInput
           label="Semitons"
@@ -298,7 +327,7 @@ export function DeckPanel({ ref, id, client, onLoaded }: Props) {
       <div className="foot">
         {!message && (
           <p className="beat">
-            {firstBeat === undefined
+            {firstBeat === null
               ? 'Pause, arraste a onda até a batida forte ficar na linha vermelha e marque o tempo 1.'
               : `Tempo 1 em ${clock(firstBeat)}`}
           </p>

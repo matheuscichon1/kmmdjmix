@@ -1,0 +1,363 @@
+import { Button } from '@astryxdesign/core/Button'
+import { DropdownMenu } from '@astryxdesign/core/DropdownMenu'
+import { EmptyState } from '@astryxdesign/core/EmptyState'
+import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl'
+import { TextInput } from '@astryxdesign/core/TextInput'
+import { useMemo, useRef, useState } from 'react'
+import type { DragEvent } from 'react'
+import { DECKS } from './audio/protocol'
+import type { DeckId } from './audio/protocol'
+import { CheckDialog } from './CheckDialog'
+import type { Sounding } from './DeckPanel'
+import { formatBpm, length } from './format'
+import { HistoryDialog } from './HistoryDialog'
+import { needsBackup } from './library/backup'
+import { ALL_KEYS, camelot, keyName } from './library/camelot'
+import { AUDIO } from './library/library'
+import type { Library, LibraryState } from './library/library'
+import { suggest } from './library/suggest'
+import type { Track } from './library/types'
+import { SettingsDialog } from './SettingsDialog'
+import { TrackEditor } from './TrackEditor'
+import { TrackTable } from './TrackTable'
+import type { Column, Sort } from './TrackTable'
+
+type Row = Track & { reason: string }
+type View = 'all' | DeckId
+type Open = 'check' | 'history' | 'settings'
+type Picker = { showDirectoryPicker(options: { id: string }): Promise<FileSystemDirectoryHandle> }
+
+const isAudio = (file: File) => file.type.startsWith('audio/') || AUDIO.test(file.name)
+const plain = (text: string) =>
+  text.normalize('NFD').replace(/\p{Mark}/gu, '').toLocaleLowerCase('pt-BR')
+const byWheel = new Map(ALL_KEYS.map((key, place) => [key, place]))
+
+/** What each column is sorted by. Null always goes last. */
+const SORT_BY: Record<string, (track: Track) => string | number | null> = {
+  title: ({ title }) => title,
+  artist: ({ artist }) => artist || null,
+  bpm: ({ bpm }) => bpm,
+  key: ({ key }) => (key === null ? null : byWheel.get(key)!),
+  energy: ({ energy }) => energy,
+  tags: ({ tags }) => tags.join() || null,
+  seconds: ({ seconds }) => seconds || null,
+}
+const words = new Intl.Collator('pt-BR', { numeric: true, sensitivity: 'base' })
+
+function sorted(rows: Row[], sort: Sort | undefined) {
+  if (!sort) return rows
+  const direction = sort.descending ? -1 : 1
+  return rows
+    .map((row) => ({ row, by: SORT_BY[sort.key](row) }))
+    .sort((a, b) => {
+      if (a.by === null || b.by === null) return Number(a.by === null) - Number(b.by === null)
+      if (typeof a.by === 'number' && typeof b.by === 'number') return (a.by - b.by) * direction
+      return words.compare(String(a.by), String(b.by)) * direction
+    })
+    .map(({ row }) => row)
+}
+
+type Props = {
+  library: Library
+  state: LibraryState
+  onDecks: Record<DeckId, string | undefined>
+  sounding: Record<DeckId, Sounding>
+  onLoad: (deck: DeckId, track: Track) => void
+}
+
+export function TrackList({ library, state, onDecks, sounding, onLoad }: Props) {
+  const { tracks, here, folders, settings, waiting } = state
+  const [search, setSearch] = useState('')
+  const [view, setView] = useState<View>('all')
+  const [sort, setSort] = useState<Sort>()
+  const [open, setOpen] = useState<Open>()
+  const [editing, setEditing] = useState<string>()
+  const [dragging, setDragging] = useState(false)
+  const [problem, setProblem] = useState('')
+  const input = useRef<HTMLInputElement>(null)
+  const show = state.shows.find(({ endedAt }) => endedAt === null)
+  const edited = tracks.find(({ id }) => id === editing)
+
+  const rows = useMemo<Row[]>(() => {
+    const wanted = plain(search.trim())
+    const matches = (track: Track) =>
+      plain([track.title, track.artist, ...track.tags].join(' ')).includes(wanted)
+    if (view === 'all') return tracks.filter(matches).map((track) => ({ ...track, reason: '' }))
+    const now = tracks.find(({ id }) => id === onDecks[view])
+    const { bpm, key } = sounding[view]
+    if (!now || bpm === null) return []
+    return suggest({ id: now.id, bpm, key, energy: now.energy }, tracks)
+      .filter(({ track }) => matches(track))
+      .map(({ track, reason }) => ({ ...track, reason }))
+  }, [tracks, search, view, onDecks, sounding])
+
+  const ordered = useMemo(() => sorted(rows, sort), [rows, sort])
+
+  async function addFolder() {
+    setProblem('')
+    try {
+      const picker = window as unknown as Picker
+      await library.addFolder(await picker.showDirectoryPicker({ id: 'musicas' }))
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return
+      setProblem('Não consegui abrir pastas por aqui. Arraste a pasta para a lista ou use Adicionar músicas.')
+    }
+  }
+
+  async function add(files: File[]) {
+    const audio = files.filter(isAudio)
+    const added = await library.addFiles(audio)
+    const lost = audio.length - added.length
+    setProblem(lost > 0 ? `Não consegui ler ${lost} de ${audio.length} arquivos.` : '')
+  }
+
+  async function drop(event: DragEvent) {
+    event.preventDefault()
+    setDragging(false)
+    // Everything must be taken from the event before the first wait.
+    const files = [...event.dataTransfer.files]
+    const asked = [...event.dataTransfer.items].map((item) =>
+      (item as unknown as { getAsFileSystemHandle(): Promise<FileSystemHandle | null> })
+        .getAsFileSystemHandle()
+        .catch(() => null),
+    )
+    const dropped = (await Promise.all(asked)).filter((handle) => handle?.kind === 'directory')
+    await add(files)
+    for (const handle of dropped) await library.addFolder(handle as FileSystemDirectoryHandle)
+  }
+
+  const columns: Column<Row>[] = [
+    {
+      key: 'load',
+      width: '92px',
+      header: 'Carregar',
+      render: (track) => (
+        <span className="load">
+          {DECKS.map((id) => (
+            <Button
+              key={id}
+              size="sm"
+              className={onDecks[id] === track.id ? `on-deck on-deck-${id}` : undefined}
+              aria-pressed={onDecks[id] === track.id}
+              label={`Carregar ${track.title} no deck ${id}`}
+              isDisabled={!here.has(track.id)}
+              onClick={() => onLoad(id, track)}
+            >
+              {id}
+            </Button>
+          ))}
+        </span>
+      ),
+    },
+    {
+      key: 'title',
+      header: 'Música',
+      sortable: true,
+      render: (track) => (
+        <span
+          className={here.has(track.id) ? undefined : 'away'}
+          title={here.has(track.id) ? track.title : `${track.title} (arquivo não encontrado)`}
+        >
+          {track.title}
+        </span>
+      ),
+    },
+    {
+      key: 'artist',
+      header: 'Artista',
+      width: '18%',
+      sortable: true,
+      render: ({ artist }) => <span title={artist}>{artist}</span>,
+    },
+    {
+      key: 'bpm',
+      header: 'BPM',
+      width: '92px',
+      sortable: true,
+      render: (track) => {
+        if (track.status === 'new') return here.has(track.id) ? 'Na fila' : ''
+        if (track.status === 'error') return <span title="Não consegui ler este arquivo">Erro</span>
+        if (track.bpm === null) return '?'
+        return (
+          <span title={track.steady ? undefined : 'O andamento desta música varia'}>
+            {formatBpm(track.bpm)}
+            {!track.steady && !track.bpmChecked && '?'}
+          </span>
+        )
+      },
+    },
+    {
+      key: 'key',
+      header: 'Tom',
+      width: '76px',
+      sortable: true,
+      render: (track) =>
+        track.key !== null && (
+          <span title={keyName(track.key)}>
+            {camelot(track.key)}
+            {!track.keySure && !track.keyChecked && '?'}
+          </span>
+        ),
+    },
+    { key: 'energy', header: 'Energia', width: '92px', sortable: true, render: ({ energy }) => energy },
+    view === 'all'
+      ? {
+          key: 'tags',
+          header: 'Tags',
+          width: '14%',
+          sortable: true,
+          render: ({ tags }) => tags.join(', '),
+        }
+      : {
+          key: 'reason',
+          header: 'Por que combina',
+          width: '26%',
+          render: ({ reason }) => <span title={reason}>{reason}</span>,
+        },
+    {
+      key: 'seconds',
+      header: 'Duração',
+      width: '96px',
+      sortable: true,
+      render: ({ seconds }) => (seconds > 0 ? length(seconds) : ''),
+    },
+    {
+      key: 'edit',
+      header: 'Editar',
+      width: '92px',
+      render: (track) => (
+        <Button size="sm" label={`Editar ${track.title}`} onClick={() => setEditing(track.id)}>
+          Editar
+        </Button>
+      ),
+    },
+  ]
+
+  function emptyText(): [string, string?] {
+    if (tracks.length === 0)
+      return ['Nenhuma música ainda', 'Abra uma pasta ou um pendrive, ou arraste músicas para cá.']
+    if (view === 'all') return ['Nenhuma música com essa busca']
+    if (sounding[view].bpm === null)
+      return [`O deck ${view} ainda não tem BPM`, 'Carregue uma música nele para ver o que combina.']
+    return ['Nada combina por enquanto', 'Tente mudar a velocidade do deck ou ver todas.']
+  }
+  const [emptyTitle, emptyDescription] = emptyText()
+
+  return (
+    <section
+      className={`library${dragging ? ' dragging' : ''}`}
+      aria-label="Músicas"
+      onDragOver={(event) => {
+        event.preventDefault()
+        setDragging(true)
+      }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={(event) => void drop(event)}
+    >
+      <div className="library-bar">
+        <TextInput
+          label="Buscar música"
+          isLabelHidden
+          placeholder="Buscar título, artista ou tag"
+          startIcon="search"
+          hasClear
+          width={250}
+          value={search}
+          onChange={setSearch}
+        />
+        <SegmentedControl
+          label="O que toco agora?"
+          value={view}
+          onChange={(value) => {
+            setView(value as View)
+            setSort(undefined) // the best matches come first
+          }}
+        >
+          <SegmentedControlItem value="all" label="Todas" />
+          <SegmentedControlItem value="A" label="Combinam com A" />
+          <SegmentedControlItem value="B" label="Combinam com B" />
+        </SegmentedControl>
+        <Button label="Abrir pasta ou pendrive" onClick={() => void addFolder()} />
+        <Button label="Adicionar músicas" onClick={() => input.current?.click()} />
+        <input
+          ref={input}
+          type="file"
+          hidden
+          multiple
+          accept="audio/*,.mp3,.wav,.flac,.m4a,.aac,.aif,.aiff"
+          onChange={(event) => {
+            void add([...(event.target.files ?? [])])
+            event.target.value = ''
+          }}
+        />
+        <span className="spacer" />
+        <Button label="Conferir" isDisabled={tracks.length === 0} onClick={() => setOpen('check')} />
+        <Button label={show ? `Show: ${show.place}` : 'Shows'} onClick={() => setOpen('history')} />
+        <Button label="Ajustes" onClick={() => setOpen('settings')} />
+      </div>
+      <div className="library-status">
+        <p role="status" className="count">
+          {tracks.length === 1 ? '1 música' : `${tracks.length} músicas`}
+          {waiting > 0 &&
+            `. ${state.isResting ? `A leitura de BPM e tom espera ${show ? 'o fim do show' : 'você pausar'}` : 'Lendo BPM e tom'}: ${waiting === 1 ? 'falta 1' : `faltam ${waiting}`}`}
+        </p>
+        {folders.map(({ id, name, status }) => (
+          <span key={id} className="folder">
+            {status === 'locked' ? (
+              <Button size="sm" label={`Liberar ${name}`} onClick={() => void library.unlock(id)} />
+            ) : (
+              <span>
+                {name}
+                {status === 'away' && ' (desconectado)'}
+                {status === 'reading' && ' (abrindo)'}
+              </span>
+            )}
+            <DropdownMenu
+              button={{ label: `Opções de ${name}`, children: '⋯', size: 'sm', variant: 'ghost' }}
+              items={[
+                { label: 'Procurar músicas de novo', onClick: () => void library.unlock(id) },
+                { label: 'Tirar esta pasta', onClick: () => void library.removeFolder(id) },
+              ]}
+            />
+          </span>
+        ))}
+        {problem && <p role="alert">{problem}</p>}
+        {state.saveFailed && (
+          <p role="alert">O navegador não conseguiu salvar. Libere espaço no disco e faça um backup.</p>
+        )}
+        {needsBackup(settings, tracks, Date.now()) && (
+          <Button size="sm" label="Faz tempo sem backup. Fazer agora" onClick={() => setOpen('settings')} />
+        )}
+      </div>
+      <TrackTable
+        rows={ordered}
+        columns={columns}
+        sort={sort}
+        onSort={setSort}
+        empty={<EmptyState isCompact title={emptyTitle} description={emptyDescription} />}
+      />
+      {open === 'check' && (
+        <CheckDialog
+          state={state}
+          onEdit={({ id }) => setEditing(id)}
+          onClose={() => setOpen(undefined)}
+        />
+      )}
+      {open === 'history' && (
+        <HistoryDialog state={state} library={library} onClose={() => setOpen(undefined)} />
+      )}
+      {open === 'settings' && (
+        <SettingsDialog state={state} library={library} onClose={() => setOpen(undefined)} />
+      )}
+      {edited && (
+        <TrackEditor
+          key={edited.id}
+          track={edited}
+          library={library}
+          isHere={here.has(edited.id)}
+          onClose={() => setEditing(undefined)}
+        />
+      )}
+    </section>
+  )
+}
