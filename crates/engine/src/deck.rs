@@ -1,3 +1,4 @@
+use std::ops::Range;
 use timestretch::{
     Parameters, PitchRatio, PreparedSession, ProcessStatus, RatioConstraint, SessionConfig,
     SourceAccess, StreamSession, TempoRate,
@@ -43,6 +44,9 @@ pub struct Deck {
     key_lock: bool,
     semitones: f64,
     parameters_changed: bool,
+    grid: Option<Grid>,
+    /// Frames of silence left before a scheduled entry.
+    hold: usize,
     /// The stretcher is refilling after a seek; silence is expected.
     priming: bool,
     underruns: u32,
@@ -76,6 +80,8 @@ impl Deck {
             key_lock: true,
             semitones: 0.0,
             parameters_changed: true,
+            grid: None,
+            hold: 0,
             priming: true,
             underruns: 0,
             ramp: Ramp::new(sample_rate as f32 * RAMP_SECONDS),
@@ -87,6 +93,7 @@ impl Deck {
     pub fn begin_track(&mut self, frames: usize) {
         self.pause();
         self.loaded = false;
+        self.grid = None;
         self.samples = Vec::new();
         self.samples.reserve_exact(frames * 2);
     }
@@ -132,6 +139,7 @@ impl Deck {
         let frame = (seconds * self.sample_rate).round() as i64; // NaN becomes 0
         let frame = frame.clamp(0, self.frames() as i64) as u64;
         self.ramp.restart();
+        self.hold = 0;
         self.priming = true;
         self.restart_session(frame);
         if self.parameters_changed {
@@ -141,6 +149,27 @@ impl Deck {
             self.session.advance(1);
             self.restart_session(frame);
         }
+    }
+
+    /// Seeks, then waits so that `seconds` is heard exactly `delay` frames from
+    /// now. Needs enough delay for the stretcher to refill, about 110 ms.
+    pub(crate) fn seek_after(&mut self, seconds: f64, delay: usize) {
+        self.seek(seconds);
+        self.hold = delay;
+    }
+
+    /// Where a playing deck will be `frames` from now.
+    pub(crate) fn position_after(&self, frames: usize) -> f64 {
+        let moving = frames.saturating_sub(self.hold) as f64;
+        self.position() + moving * self.tempo / self.sample_rate
+    }
+
+    pub(crate) fn grid(&self) -> Option<Grid> {
+        self.grid
+    }
+
+    pub(crate) fn set_grid(&mut self, grid: Option<Grid>) {
+        self.grid = grid;
     }
 
     fn restart_session(&mut self, frame: u64) {
@@ -199,10 +228,12 @@ impl Deck {
         if self.loaded {
             self.prepare_ahead();
         }
-        let mut live = 0;
+        let (mut start, mut live) = (0, 0);
         if self.playing {
-            live = self.take_output(out);
-            if live < out.len() / 2 && !self.priming {
+            start = self.hold.min(out.len() / 2);
+            self.hold -= start;
+            live = self.take_output(&mut out[start * 2..]);
+            if start + live < out.len() / 2 && !self.priming {
                 self.underruns = self.underruns.saturating_add(1);
             }
             self.priming &= live == 0;
@@ -210,7 +241,7 @@ impl Deck {
                 self.playing = false;
             }
         }
-        self.ramp.apply(out, live);
+        self.ramp.apply(out, start..start + live);
     }
 
     fn take_output(&mut self, out: &mut [f32]) -> usize {
@@ -311,10 +342,10 @@ impl Ramp {
         self.rising = 0.0;
     }
 
-    /// `live` is how many leading frames of `out` hold track audio.
-    fn apply(&mut self, out: &mut [f32], live: usize) {
+    /// `live` is the range of frames in `out` that hold track audio.
+    fn apply(&mut self, out: &mut [f32], live: Range<usize>) {
         for (i, frame) in out.chunks_exact_mut(2).enumerate() {
-            if i < live {
+            if live.contains(&i) {
                 self.rising = (self.rising + self.step).min(1.0);
             } else if self.rising > 0.0 {
                 self.restart();

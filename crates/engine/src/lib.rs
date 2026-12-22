@@ -3,5 +3,7 @@
 #![forbid(unsafe_code)]
 
 mod deck;
+mod engine;
 
 pub use deck::{Deck, Grid, RenderMode};
+pub use engine::{Command, CommandError, DeckId, Engine};
