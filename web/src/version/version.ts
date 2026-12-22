@@ -4,11 +4,14 @@ import { shiftKey } from '../library/camelot'
 import type { Track } from '../library/types'
 import { lengthOf, placeOf } from './pieces'
 import type { Piece } from './pieces'
+import type { Even } from './even'
 
 /** How a version is made from its original, which is only read. */
 export type Version = {
   /** The original track. */
   source: string
+  /** Evens the tempo first. The rest is then in seconds of the even track. */
+  even?: Even
   pieces: Piece[]
   /** Seconds, before any change of speed. */
   fadeIn: number

@@ -39,8 +39,16 @@ const isNumberOrNull = (value: unknown) => value === null || Number.isFinite(val
 const isCue = (cue: Cues[number]) =>
   cue === null || (Number.isFinite(cue?.position) && typeof cue?.name === 'string' && (cue.length === undefined || cue.length > 0))
 
+const isEven = (even: Version['even']) =>
+  even === undefined ||
+  (Array.isArray(even?.beats) &&
+    even.beats.length > 1 &&
+    even.beats.every((at, i) => Number.isFinite(at) && (i === 0 || at > even.beats[i - 1])) &&
+    even.bpm > 0)
+
 const isVersion = (value: Partial<Version> | null) =>
   typeof value?.source === 'string' &&
+  isEven(value.even) &&
   Array.isArray(value.pieces) &&
   value.pieces.every((piece) => Number.isFinite(piece?.from) && Number.isFinite(piece?.to)) &&
   [value.fadeIn, value.fadeOut, value.gain, value.semitones].every(Number.isFinite) &&

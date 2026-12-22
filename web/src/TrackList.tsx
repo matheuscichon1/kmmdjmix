@@ -98,16 +98,16 @@ export function TrackList({ library, state, onDecks, sounding, onLoad, set, onAd
   const [sort, setSort] = useState<Sort>()
   const [open, setOpen] = useState<Open>()
   const [editing, setEditing] = useState<string>()
-  const [making, setMaking] = useState<{ source: Track; old?: Track }>()
+  const [making, setMaking] = useState<{ source: Track; old?: Track; isEven?: boolean }>()
   const [dragging, setDragging] = useState(false)
   const [problem, setProblem] = useState('')
   const input = useRef<HTMLInputElement>(null)
   const show = state.shows.find(({ endedAt }) => endedAt === null)
   const edited = tracks.find(({ id }) => id === editing)
   const original = edited?.version && tracks.find(({ id }) => id === edited.version!.source)
-  function make(source: Track, old?: Track) {
+  function make(source: Track, old?: Track, isEven?: boolean) {
     setEditing(undefined)
-    setMaking({ source, old })
+    setMaking({ source, old, isEven })
   }
 
   const rows = useMemo<Row[]>(() => {
@@ -434,6 +434,7 @@ export function TrackList({ library, state, onDecks, sounding, onLoad, set, onAd
           isHere={here.has(edited.id)}
           onChangeVersion={original && (() => make(original, edited))}
           onNewVersion={() => make(edited)}
+          onEven={() => make(edited, undefined, true)}
           onClose={() => setEditing(undefined)}
         />
       )}
@@ -441,6 +442,7 @@ export function TrackList({ library, state, onDecks, sounding, onLoad, set, onAd
         <VersionDialog
           source={making.source}
           old={making.old}
+          startsEven={making.isEven ?? false}
           library={library}
           isOnDeck={DECKS.some((id) => onDecks[id] === making.old?.id)}
           onClose={() => setMaking(undefined)}

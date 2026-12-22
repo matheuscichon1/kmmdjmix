@@ -19,10 +19,12 @@ type Props = {
   /** Opens the version again. Undefined for tracks that are not one, or whose original is gone. */
   onChangeVersion: (() => void) | undefined
   onNewVersion: () => void
+  /** Starts a new version with an even tempo. */
+  onEven: () => void
   onClose: () => void
 }
 
-export function TrackEditor({ track, library, isHere, onChangeVersion, onNewVersion, onClose }: Props) {
+export function TrackEditor({ track, library, isHere, onChangeVersion, onNewVersion, onEven, onClose }: Props) {
   const [bpm, setBpm] = useState(track.bpm === null ? '' : formatBpm(track.bpm))
   const [title, setTitle] = useState(track.title)
   const [artist, setArtist] = useState(track.artist)
@@ -99,6 +101,9 @@ export function TrackEditor({ track, library, isHere, onChangeVersion, onNewVers
             ? 'Para achar o BPM pelo ouvido, clique em Bater o tempo junto com a música.'
             : 'O andamento desta música varia, então as marcas de batida vão se desalinhar.'}
         </p>
+        {!track.steady && track.bpm !== null && (
+          <Button label="Acertar o andamento" isDisabled={!isHere} onClick={onEven} />
+        )}
         <Selector
           label="Tom"
           placeholder="Sem tom"

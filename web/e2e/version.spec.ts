@@ -112,3 +112,39 @@ test('a version can be heard, selected by hand, and does not play over a deck', 
   await press(page, 'Ouvir do trecho em diante')
   await expect(dialog(page).locator('p[role=status]')).toContainText('Pause os decks')
 })
+
+test('a track whose tempo drifts gets a version with an even one', async ({ page }) => {
+  await page.goto('/')
+  await list(page).locator('input[type=file]').setInputFiles({
+    name: 'solta.wav', mimeType: 'audio/wav',
+    buffer: Buffer.from(makeWav({ seconds: 60, bpm: 119, lastBpm: 122, volume: 0.5 })),
+  })
+  await expect(row(page, 'solta')).toContainText(/12\d,\d\d\?/, { timeout: 45_000 })
+  await row(page, 'solta').getByRole('button', { name: 'Editar solta' }).click()
+  await press(page, 'Acertar o andamento')
+  await expect(dialog(page).getByTestId('even')).toContainText(/ia de 119,\d\d a 121,\d\d BPM/, { timeout: 30_000 })
+  await expect(about(page)).toContainText('120,50 BPM')
+
+  const saving = page.waitForEvent('download')
+  await press(page, 'Exportar WAV')
+  const times = clicks(await readFile(await (await saving).path()))
+  expect(times.length).toBeGreaterThan(115)
+  times.forEach((at, i) => expect(Math.abs(at - times[0] - (i * 60) / 120.5)).toBeLessThan(0.012))
+
+  // Undo goes back to the original, and redo needs no new search.
+  await press(page, 'Desfazer')
+  await expect(dialog(page).getByTestId('even')).toBeHidden()
+  await press(page, 'Refazer')
+  await expect(dialog(page).getByTestId('even')).toBeVisible()
+  await press(page, 'Salvar como nova versão')
+  const made = 'solta (andamento certo)'
+  await expect(row(page, made)).toContainText('120,50', { timeout: 40_000 })
+  await expect(row(page, made)).not.toContainText('120,50?')
+
+  // It can be changed later, from the same beats.
+  await row(page, made).getByRole('button', { name: `Editar ${made}` }).click()
+  await expect(dialog(page).getByRole('button', { name: 'Acertar o andamento' })).toHaveCount(0)
+  await press(page, 'Mudar esta versão')
+  await expect(dialog(page).getByRole('button', { name: 'Repetir trecho' })).toBeEnabled({ timeout: 30_000 })
+  await expect(dialog(page).getByTestId('even')).toBeVisible()
+})

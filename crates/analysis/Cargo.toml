@@ -9,3 +9,4 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 timestretch-analysis = "0.17"
+rustfft = "6"

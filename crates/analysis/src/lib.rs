@@ -7,7 +7,10 @@ use timestretch_analysis::loudness::measure_loudness;
 use timestretch_analysis::rigid_grid::refine_grid_rigid;
 use timestretch_analysis::KeyMode;
 
+mod follow;
 mod wasm;
+
+pub use follow::follow;
 
 /// What the track sounds like. `None` means it could not be told.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -68,6 +71,12 @@ pub fn analyse(interleaved: &[f32], sample_rate: u32) -> Analysis {
         analysis.bpm = Some(grid.bpm);
         analysis.first_beat = first;
         analysis.steady = share_on_grid(&beats, sample_rate, grid.bpm) >= STEADY_SHARE;
+        if !analysis.steady {
+            // An even grid is fitted to the whole track, so its start can be anywhere.
+            if let Some(beats) = follow(interleaved, sample_rate * step as u32, grid.bpm) {
+                analysis.first_beat = beats[0];
+            }
+        }
     }
     analysis
 }

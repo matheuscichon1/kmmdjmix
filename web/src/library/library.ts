@@ -6,6 +6,7 @@ import { foldBpm } from './camelot'
 import { fingerprint } from './fingerprint'
 import { readInfo } from './info'
 import type { DjSet } from '../set/types'
+import { baseOf } from '../version/even'
 import { describe } from '../version/version'
 import type { Version } from '../version/version'
 import type { Store } from './store'
@@ -211,14 +212,16 @@ export class Library {
 
   /** Adds a version made from a track, or replaces the one with this id. */
   async saveVersion(id: string | undefined, title: string, version: Version, sound: Blob) {
-    const source = this.tracks.get(version.source)
-    if (!source) return
+    const original = this.tracks.get(version.source)
+    if (!original) return
+    const source = baseOf(version, original)
     const { seconds, bpm, firstBeat, key, cues } = describe(version, source)
     const old = id === undefined ? undefined : this.tracks.get(id)
-    const { artist, steady, energy, tags, addedAt } = old ?? { ...source, addedAt: Date.now() }
+    const { steady } = source
+    const { artist, energy, tags, addedAt } = old ?? { ...source, addedAt: Date.now() }
     const track: Track = {
       id: old?.id ?? newId(), title, artist, seconds, steady, energy, tags, addedAt, version,
-      bpm, firstBeat, key, cues, bpmChecked: bpm !== null, keyChecked: key !== null, keySure: source.keySure,
+      bpm, firstBeat, key, cues, bpmChecked: bpm !== null, keyChecked: source.keyChecked, keySure: source.keySure,
       // Making it again does not bring back what the original lacks.
       kbps: source.kbps, lossless: source.lossless, format: 'WAV',
       places: [], status: 'new', lufs: null, peak: null,

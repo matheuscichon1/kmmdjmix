@@ -1,7 +1,7 @@
 import { Button } from '@astryxdesign/core/Button'
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog'
 import { TextInput } from '@astryxdesign/core/TextInput'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { decodeFile, MAX_TRACK_SECONDS } from '../audio/decode'
 import { WaveformBuilder } from '../audio/waveform'
 import type { Waveform } from '../audio/waveform'
@@ -13,7 +13,9 @@ import { evenGain } from '../library/loudness'
 import type { Track } from '../library/types'
 import { saveFile } from '../save'
 import { useHistory } from '../set/useHistory'
-import { makeVersion } from './make'
+import { baseOf, tempoRange } from './even'
+import type { Even } from './even'
+import { makeEven, makeVersion } from './make'
 import { cut, jumps, keep, lengthOf, repeat } from './pieces'
 import type { Piece } from './pieces'
 import { VersionPreview } from './preview'
@@ -32,13 +34,24 @@ type Props = {
   source: Track
   /** Given to change a version that exists. */
   old: Track | undefined
+  /** Evens the tempo as soon as the track opens. */
+  startsEven: boolean
   library: Library
   isOnDeck: boolean
   onClose: () => void
 }
 
-export function VersionDialog({ source, old, library, isOnDeck, onClose }: Props) {
-  const [sound, setSound] = useState<{ samples: Float32Array; wave: Waveform }>()
+type Sound = { samples: Float32Array; wave: Waveform }
+function soundOf(samples: Float32Array): Sound {
+  const builder = new WaveformBuilder(samples.length / 2)
+  builder.push(samples)
+  return { samples, wave: builder.waveform }
+}
+
+export function VersionDialog({ source, old, startsEven, library, isOnDeck, onClose }: Props) {
+  const [own, setOwn] = useState<Sound>()
+  const [evened, setEvened] = useState<Sound>()
+  const [isEvening, setEvening] = useState(false)
   const { now: version, change, undo, redo } = useHistory<Version>(old?.version ?? newVersion(source), () => {})
   const [chosen, setChosen] = useState<Piece>()
   const [title, setTitle] = useState(old?.title ?? `${source.title} (edit)`)
@@ -57,9 +70,7 @@ export function VersionDialog({ source, old, library, isOnDeck, onClose }: Props
       const file = await library.getFile(source.id)
       if (!file) return setMessage('Não encontrei o arquivo da música original. Abra a pasta ou o pendrive dela.')
       const samples = await decodeFile(new OfflineAudioContext(2, 1, SAMPLE_RATE), file)
-      const builder = new WaveformBuilder(samples.length / 2)
-      builder.push(samples)
-      if (isOpen) setSound({ samples, wave: builder.waveform })
+      if (isOpen) setOwn(soundOf(samples))
     }
     open().catch(() => isOpen && setMessage('Não consegui abrir esta música.'))
     return () => {
@@ -76,27 +87,30 @@ export function VersionDialog({ source, old, library, isOnDeck, onClose }: Props
     }
   }, [library])
 
+  // The rest of this screen sees the even track as if it were the original.
+  const base = useMemo(() => baseOf(version, source), [version, source])
+  const sound = version.even ? evened : own
   const { pieces } = version
-  const bar = barOf(source)
+  const bar = barOf(base)
   const total = lengthOf(pieces)
-  const about = describe(version, source)
+  const about = describe(version, base)
   const wave = useMemo(() => sound && spliceWave(sound.wave, version), [sound, version])
   const cues = useMemo(() => {
-    if (!sound || !source.bpm || source.firstBeat === null) return []
-    const known = source.cues ?? suggestCues(sound.wave, { bpm: source.bpm, firstBeat: source.firstBeat })
+    if (!sound || !base.bpm || base.firstBeat === null) return []
+    const known = base.cues ?? suggestCues(sound.wave, { bpm: base.bpm, firstBeat: base.firstBeat })
     // In seconds of the version at its original speed, like the rest of this screen.
-    return describe({ ...version, bpm: null }, { ...source, cues: known }).cues ?? []
-  }, [sound, version, source])
+    return describe({ ...version, bpm: null }, { ...base, cues: known }).cues ?? []
+  }, [sound, version, base])
   const cuts = useMemo(() => jumps(pieces), [pieces])
 
   /** The nearest bar line. The two ends of the track count as one. */
   function snap(seconds: number) {
-    const first = firstBar(version, source)
+    const first = firstBar(version, base)
     if (seconds < first / 2) return 0
     const line = first + Math.max(0, Math.round((seconds - first) / bar)) * bar
     return line >= total || total - seconds < seconds - line ? total : line
   }
-  const selection = chosen ?? { from: 0, to: snap(firstBar(version, source) + FIRST_SELECTION_BARS * bar) }
+  const selection = chosen ?? { from: 0, to: snap(firstBar(version, base) + FIRST_SELECTION_BARS * bar) }
   const bars = Math.round((selection.to - selection.from) / bar)
 
   function select(from: number, to: number) {
@@ -105,7 +119,7 @@ export function VersionDialog({ source, old, library, isOnDeck, onClose }: Props
   }
   /** Only whole bars can be repeated, or the beat would jump. */
   function wholeBars(): Piece | null {
-    const first = firstBar(version, source)
+    const first = firstBar(version, base)
     const from = Math.max(first, selection.from)
     const count = Math.floor((selection.to - from) / bar + 0.001)
     return count > 0 ? { from, to: from + count * bar } : null
@@ -136,7 +150,7 @@ export function VersionDialog({ source, old, library, isOnDeck, onClose }: Props
     setPlaying(true)
     library.setPlaying('version', true)
     try {
-      await preview.current.play(sound.samples, version, source, selection.from, (seconds) => {
+      await preview.current.play(sound.samples, version, base, selection.from, (seconds) => {
         if (seconds === null) stop()
         else setPosition(seconds)
       })
@@ -145,6 +159,38 @@ export function VersionDialog({ source, old, library, isOnDeck, onClose }: Props
       setMessage('Não consegui tocar a versão.')
     }
   }
+
+  /** `known` is what an earlier version was made with. */
+  async function makeItEven(samples: Float32Array, known?: Even) {
+    if (source.bpm === null) return
+    if (isBusyPlaying()) return setMessage(PAUSE_FIRST)
+    stop()
+    setMessage('')
+    setEvening(true)
+    const { signal } = (job.current = new AbortController())
+    try {
+      const made = await makeEven({ samples, sampleRate: SAMPLE_RATE, bpm: source.bpm, even: known }, signal)
+      if (signal.aborted) return
+      if (!made) return setMessage('Não achei uma batida clara para seguir. Confira o BPM em Editar e tente de novo.')
+      setEvened(soundOf(made.samples))
+      if (known) return
+      const next = { ...newVersion(source), even: made.even }
+      const { seconds } = baseOf(next, source)
+      setChosen(undefined)
+      change({ ...next, pieces: [{ from: 0, to: seconds }] })
+      if (title === `${source.title} (edit)`) setTitle(`${source.title} (andamento certo)`)
+    } catch {
+      if (!signal.aborted) setMessage('Não consegui acertar o andamento.')
+    } finally {
+      if (!signal.aborted) setEvening(false)
+    }
+  }
+  const opened = useEffectEvent((samples: Float32Array) => {
+    if (version.even || startsEven) void makeItEven(samples, version.even)
+  })
+  useEffect(() => {
+    if (own) opened(own.samples)
+  }, [own])
 
   const name = title.trim() || `${source.title} (edit)`
   /** Makes the sound and hands it to `use`. */
@@ -156,7 +202,7 @@ export function VersionDialog({ source, old, library, isOnDeck, onClose }: Props
     setProgress(0)
     const { signal } = (job.current = new AbortController())
     try {
-      const file = await makeVersion(sound.samples, SAMPLE_RATE, version, source, setProgress, signal)
+      const file = await makeVersion(sound.samples, SAMPLE_RATE, version, base, setProgress, signal)
       setMessage(await use(file))
     } catch {
       setMessage(signal.aborted ? 'Cancelado. Nada foi salvo.' : 'Não consegui fazer a versão. Nada foi salvo.')
@@ -174,7 +220,7 @@ export function VersionDialog({ source, old, library, isOnDeck, onClose }: Props
     make(async (file) => (await saveFile(file, `${name.replace(/[\\/:*?"<>|]/g, '-')}.wav`)) || `Pronto: ${name}.wav`)
 
   const even = Math.round(evenGain(source.lufs, source.peak) * 10) / 10
-  const canUse = sound !== undefined && !isBusy
+  const canUse = sound !== undefined && !isBusy && !isEvening
   const close = () => !isBusy && onClose()
   return (
     <Dialog isOpen onOpenChange={(open) => !open && close()} width={960} purpose="form">
@@ -190,13 +236,13 @@ export function VersionDialog({ source, old, library, isOnDeck, onClose }: Props
             onSelect={select}
           />
         ) : (
-          <div className="version-wave">{!message && <p className="hint">Abrindo a música…</p>}</div>
+          <div className="version-wave">{!message && <p className="hint">{isEvening ? 'Seguindo a batida…' : 'Abrindo a música…'}</p>}</div>
         )}
         <div className="version-select">
-          <Edge label="Trecho de" value={selection.from} isBars={source.bpm !== null} onStep={(n) => select(Math.min(selection.from + n * bar, selection.to - bar), selection.to)} />
-          <Edge label="até" value={selection.to} isBars={source.bpm !== null} onStep={(n) => select(selection.from, Math.max(selection.to + n * bar, selection.from + bar))} />
+          <Edge label="Trecho de" value={selection.from} isBars={base.bpm !== null} onStep={(n) => select(Math.min(selection.from + n * bar, selection.to - bar), selection.to)} />
+          <Edge label="até" value={selection.to} isBars={base.bpm !== null} onStep={(n) => select(selection.from, Math.max(selection.to + n * bar, selection.from + bar))} />
           <span>
-            {bars} {source.bpm ? (bars === 1 ? 'compasso' : 'compassos') : 's'}
+            {bars} {base.bpm ? (bars === 1 ? 'compasso' : 'compassos') : 's'}
           </span>
         </div>
         <div className="form-row">
@@ -237,9 +283,24 @@ export function VersionDialog({ source, old, library, isOnDeck, onClose }: Props
             }}
           />
         </div>
+        {source.bpm !== null && (
+          <div className="form-row">
+            {version.even ? (
+              <p className="hint" data-testid="even">
+                Andamento certo: ia de {tempoRange(version.even.beats).map(formatBpm).join(' a ')} BPM e agora é constante.
+              </p>
+            ) : (
+              <Button
+                label={isEvening ? 'Seguindo a batida…' : 'Acertar o andamento'}
+                isDisabled={!canUse}
+                onClick={() => own && void makeItEven(own.samples)}
+              />
+            )}
+          </div>
+        )}
         <fieldset className="version-settings" disabled={!canUse}>
-          <Fade label="Fade de entrada" bar={bar} value={version.fadeIn} onChange={(fadeIn) => apply({ ...version, fadeIn })} isBars={source.bpm !== null} />
-          <Fade label="Fade de saída" bar={bar} value={version.fadeOut} onChange={(fadeOut) => apply({ ...version, fadeOut })} isBars={source.bpm !== null} />
+          <Fade label="Fade de entrada" bar={bar} value={version.fadeIn} onChange={(fadeIn) => apply({ ...version, fadeIn })} isBars={base.bpm !== null} />
+          <Fade label="Fade de saída" bar={bar} value={version.fadeOut} onChange={(fadeOut) => apply({ ...version, fadeOut })} isBars={base.bpm !== null} />
           <Amount
             key={`gain ${version.gain}`}
             label="Volume (dB)"
@@ -253,8 +314,8 @@ export function VersionDialog({ source, old, library, isOnDeck, onClose }: Props
             isDisabled={!canUse || source.lufs === null}
             onClick={() => apply({ ...version, gain: even })}
           />
-          {source.bpm !== null && (
-            <Tempo key={`bpm ${version.bpm}`} own={source.bpm} value={version.bpm} onChange={(bpm) => apply({ ...version, bpm })} />
+          {base.bpm !== null && (
+            <Tempo key={`bpm ${version.bpm}`} own={base.bpm} value={version.bpm} onChange={(bpm) => apply({ ...version, bpm })} />
           )}
           <label>
             Tom

@@ -11,10 +11,11 @@ const track = {
 }
 
 const edit = { ...track, id: 'b', version: newVersion(track) }
+const even = { ...track, id: 'c', version: { ...newVersion(track), even: { beats: [0.5, 1, 1.49], bpm: 120.5 } } }
 const set = { ...newSet('Sábado'), items: [newItem('a')] }
 
 test('a backup comes back as it was', () => {
-  const backup = { tracks: [track, edit], shows: [], sets: [set], settings: DEFAULT_SETTINGS }
+  const backup = { tracks: [track, edit, even], shows: [], sets: [set], settings: DEFAULT_SETTINGS }
   expect(readBackup(writeBackup(backup))).toEqual(backup)
 })
 
@@ -27,6 +28,7 @@ test('refuses anything else', () => {
   const good = JSON.parse(writeBackup({ tracks: [track], shows: [], sets: [set], settings: DEFAULT_SETTINGS }))
   for (const bad of [
     'x', 'null', '{}',
+    JSON.stringify({ ...good, tracks: [{ ...even, version: { ...even.version, even: { beats: [1, 0.5], bpm: 120 } } }] }),
     JSON.stringify({ ...good, app: 'outro' }),
     JSON.stringify({ ...good, version: 99 }),
     JSON.stringify({ ...good, tracks: [{ id: 'a' }] }),
