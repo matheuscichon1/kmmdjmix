@@ -230,7 +230,8 @@ fn output_never_exceeds_one() {
     }
     let mix = play(&mut engine, 3.0);
     let peak = mix.iter().fold(0.0f32, |m, s| m.max(s.abs()));
-    assert!(peak <= 1.0 && peak > 0.99, "{peak}");
+    // The limiter's ceiling is a little below full scale.
+    assert!(peak <= 1.0 && peak > 0.95, "{peak}");
 }
 
 #[test]

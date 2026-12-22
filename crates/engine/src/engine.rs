@@ -1,4 +1,7 @@
+use crate::channel::{Band, Channel};
 use crate::deck::{Deck, Grid, RenderMode, MAX_TEMPO, MIN_TEMPO};
+use crate::fx::{Fx, MAX_BEATS, MIN_BEATS};
+use crate::limiter::Limiter;
 use std::f32::consts::FRAC_PI_4;
 
 const RAMP_SECONDS: f32 = 0.005;
@@ -6,6 +9,8 @@ const RAMP_SECONDS: f32 = 0.005;
 const MAX_GAIN: f32 = 4.0;
 const DEFAULT_GAIN: f32 = 0.7;
 const BLOCK: usize = 128;
+/// Tempo for effects while a deck has no grid.
+const USUAL_BPM: f64 = 120.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeckId {
@@ -28,6 +33,11 @@ pub enum Command {
     Pause(DeckId),
     /// Seconds.
     Seek(DeckId, f64),
+    /// Seconds. Keeps the beat and never goes silent while playing.
+    Jump(DeckId, f64),
+    /// From and to, in seconds.
+    SetLoop(DeckId, f64, f64),
+    ClearLoop(DeckId),
     /// 1.0 is the original tempo.
     SetTempo(DeckId, f64),
     SetKeyLock(DeckId, bool),
@@ -37,6 +47,14 @@ pub enum Command {
     Sync(DeckId),
     /// 0 to 1.
     SetGain(DeckId, f32),
+    /// 0 removes the band, 1 leaves it alone, 2 is 6 dB more.
+    SetEq(DeckId, Band, f32),
+    /// -1 to 0 removes highs, 0 to 1 removes lows.
+    SetFilter(DeckId, f32),
+    /// The effect and its length in beats.
+    SetFx(DeckId, Fx, f32),
+    /// 0 to 1.
+    SetFxAmount(DeckId, f32),
     /// -1 is deck A only, 1 is deck B only.
     SetCrossfader(f32),
 }
@@ -48,9 +66,19 @@ pub enum CommandError {
     OutOfRange,
 }
 
+/// Loudest samples since the last reading. Above 1 the limiter had to work.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Meters {
+    pub decks: [f32; 2],
+    pub master: f32,
+}
+
 /// Two decks and the mix between them.
 pub struct Engine {
     decks: [Deck; 2],
+    channels: [Channel; 2],
+    limiter: Limiter,
+    meters: Meters,
     gains: [f32; 2],
     crossfader: f32,
     /// Level applied to each deck, gliding towards gain × crossfader.
@@ -62,6 +90,9 @@ impl Engine {
     pub fn new(sample_rate: u32, mode: RenderMode) -> Engine {
         let mut engine = Engine {
             decks: [Deck::new(sample_rate, mode), Deck::new(sample_rate, mode)],
+            channels: [0, 1].map(|_| Channel::new(sample_rate as f32)),
+            limiter: Limiter::new(sample_rate as f32),
+            meters: Meters::default(),
             gains: [DEFAULT_GAIN; 2],
             crossfader: 0.0,
             levels: [0.0; 2],
@@ -84,6 +115,13 @@ impl Engine {
             Command::Play(id) => self.deck_mut(id).play(),
             Command::Pause(id) => self.deck_mut(id).pause(),
             Command::Seek(id, seconds) => self.deck_mut(id).seek(seconds),
+            Command::Jump(id, seconds) => self.deck_mut(id).jump(seconds),
+            Command::SetLoop(id, from, to) => {
+                if !self.deck_mut(id).set_loop(from, to) {
+                    return Err(CommandError::OutOfRange);
+                }
+            }
+            Command::ClearLoop(id) => self.deck_mut(id).clear_loop(),
             Command::SetTempo(id, rate) => self.deck_mut(id).set_tempo(rate),
             Command::SetKeyLock(id, on) => self.deck_mut(id).set_key_lock(on),
             Command::SetSemitones(id, value) => self.deck_mut(id).set_semitones(value),
@@ -99,7 +137,26 @@ impl Engine {
                 self.gains[id as usize] = gain.clamp(0.0, MAX_GAIN);
             }
             Command::SetCrossfader(x) if x.is_finite() => self.crossfader = x.clamp(-1.0, 1.0),
-            Command::SetGain(..) | Command::SetCrossfader(_) => {}
+            Command::SetEq(id, band, gain) if gain.is_finite() => {
+                self.channels[id as usize].set_band(band, gain);
+            }
+            Command::SetFilter(id, cut) if cut.is_finite() => {
+                self.channels[id as usize].set_filter(cut);
+            }
+            Command::SetFx(id, fx, beats) if beats.is_finite() => {
+                let effects = &mut self.channels[id as usize].effects;
+                effects.kind = fx;
+                effects.beats = beats.clamp(MIN_BEATS, MAX_BEATS);
+            }
+            Command::SetFxAmount(id, amount) if amount.is_finite() => {
+                self.channels[id as usize].effects.amount = amount.clamp(0.0, 1.0);
+            }
+            Command::SetGain(..)
+            | Command::SetCrossfader(_)
+            | Command::SetEq(..)
+            | Command::SetFilter(..)
+            | Command::SetFx(..)
+            | Command::SetFxAmount(..) => {}
         }
         Ok(())
     }
@@ -115,9 +172,14 @@ impl Engine {
         }
 
         let both_playing = follower.is_playing() && leader.is_playing();
+        let restart = follower.changes_steps(tempo);
         self.deck_mut(id).set_tempo(tempo);
         if both_playing {
-            let lead = self.deck(id).refill_frames();
+            let lead = if restart {
+                self.deck(id).refill_frames() as f64
+            } else {
+                self.deck(id).frames_until_splice(tempo)
+            };
             let leader_at = self.deck(id.other()).position_after(lead);
             let phase = (leader_at - target.first_beat) * target.bpm / 60.0;
             let deck = self.deck_mut(id);
@@ -129,32 +191,50 @@ impl Engine {
             if seconds < 0.0 {
                 seconds += period;
             }
-            deck.seek(seconds);
+            if restart {
+                deck.seek(seconds);
+            } else {
+                deck.splice_to(seconds);
+            }
         }
         Ok(())
     }
 
-    /// Writes interleaved stereo within -1 to 1.
+    /// Writes interleaved stereo within -1 to 1, 2 ms after it was mixed.
     pub fn render(&mut self, out: &mut [f32]) {
         let targets = self.target_levels();
         let mut deck_audio = [0.0; BLOCK * 2];
         for block in out.chunks_mut(BLOCK * 2) {
             block.fill(0.0);
-            for (i, deck) in self.decks.iter_mut().enumerate() {
+            for (i, target) in targets.into_iter().enumerate() {
                 let audio = &mut deck_audio[..block.len()];
+                let deck = &mut self.decks[i];
+                let bpm = deck.grid().map_or(USUAL_BPM, |grid| grid.bpm);
+                let first_beat = deck.grid().map_or(0.0, |grid| grid.first_beat);
+                let beat = (deck.position() - first_beat) * bpm / 60.0;
+                let beat_seconds = (60.0 / bpm / deck.tempo()) as f32;
                 deck.render(audio);
-                for (mix, frame) in block.chunks_mut(2).zip(audio.chunks(2)) {
-                    let distance = targets[i] - self.levels[i];
+                let channel = &mut self.channels[i];
+                channel.run(audio);
+                for frame in audio.chunks_mut(2) {
+                    let distance = target - self.levels[i];
                     self.levels[i] += distance.clamp(-self.level_step, self.level_step);
-                    for (m, s) in mix.iter_mut().zip(frame) {
-                        *m += s * self.levels[i];
-                    }
+                    frame.iter_mut().for_each(|s| *s *= self.levels[i]);
+                }
+                channel.effects.run(audio, beat, beat_seconds);
+                self.meters.decks[i] = self.meters.decks[i].max(peak(audio));
+                for (mix, sample) in block.iter_mut().zip(audio) {
+                    *mix += *sample;
                 }
             }
-            for sample in block {
-                *sample = sample.clamp(-1.0, 1.0);
-            }
+            self.meters.master = self.meters.master.max(peak(block));
+            self.limiter.run(block);
         }
+    }
+
+    /// Reads the meters and starts them over.
+    pub fn take_meters(&mut self) -> Meters {
+        std::mem::take(&mut self.meters)
     }
 
     /// Equal-power crossfade: both decks sit 3 dB down in the middle.
@@ -162,4 +242,8 @@ impl Engine {
         let angle = (self.crossfader + 1.0) * FRAC_PI_4;
         [self.gains[0] * angle.cos(), self.gains[1] * angle.sin()]
     }
+}
+
+fn peak(samples: &[f32]) -> f32 {
+    samples.iter().fold(0.0, |peak, s| s.abs().max(peak))
 }

@@ -1,3 +1,4 @@
+use crate::timeline::Timeline;
 use std::ops::Range;
 use timestretch::{
     Parameters, PitchRatio, PreparedSession, ProcessStatus, RatioConstraint, SessionConfig,
@@ -27,6 +28,8 @@ const REFILL_SECONDS: f64 = 0.15;
 /// needs more of them, both to keep up and to refill.
 const FINE_STEP_RATIO: f64 = 2.0;
 const FINE_REFILL_SECONDS: f64 = 0.25;
+/// Shorter loops would buzz instead of repeat.
+const MIN_LOOP_SECONDS: f64 = 0.02;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RenderMode {
@@ -50,6 +53,9 @@ pub struct Deck {
     session: StreamSession,
     /// Interleaved stereo source.
     samples: Vec<f32>,
+    timeline: Timeline,
+    /// Next frame the stretcher will ask for, on the timeline's line.
+    supplied: u64,
     loaded: bool,
     playing: bool,
     tempo: f64,
@@ -86,6 +92,8 @@ impl Deck {
             mode,
             session,
             samples: Vec::new(),
+            timeline: Timeline::new(),
+            supplied: 0,
             loaded: false,
             playing: false,
             tempo: 1.0,
@@ -106,6 +114,7 @@ impl Deck {
         self.pause();
         self.loaded = false;
         self.grid = None;
+        self.timeline.set_loop(None);
         self.samples = Vec::new();
         self.samples.reserve_exact(frames * 2);
     }
@@ -155,6 +164,9 @@ impl Deck {
     pub fn seek(&mut self, seconds: f64) {
         let frame = (seconds * self.sample_rate).round() as i64; // NaN becomes 0
         let frame = frame.clamp(0, self.frames() as i64) as u64;
+        if !self.is_in_loop(frame as f64) {
+            self.timeline.set_loop(None);
+        }
         self.ramp.restart();
         // While paused there is nothing to line up with: play starts when ready.
         self.hold = if self.playing {
@@ -172,6 +184,80 @@ impl Deck {
         self.restart_session(frame);
     }
 
+    /// Like `seek`, but a playing deck never goes silent and, with a grid, keeps
+    /// its beat: it moves by the whole number of beats nearest to `seconds`.
+    pub fn jump(&mut self, seconds: f64) {
+        if !seconds.is_finite() {
+            return;
+        }
+        if !self.playing {
+            self.seek(seconds);
+            return;
+        }
+        let from = self.position();
+        let mut target = seconds.clamp(0.0, self.duration());
+        if let Some(grid) = self.grid {
+            let beat = 60.0 / grid.bpm;
+            target = from + ((target - from) / beat).round() * beat;
+            if target < 0.0 {
+                target += beat;
+            }
+        }
+        let ahead = self.supplied as f64 - self.session.position();
+        self.splice_to(target + ahead / self.sample_rate);
+    }
+
+    /// Plays on from `seconds` as soon as the audio already prepared has run out.
+    pub(crate) fn splice_to(&mut self, seconds: f64) {
+        let frame = (seconds * self.sample_rate).round();
+        if !self.is_in_loop(frame) {
+            self.timeline.set_loop(None);
+        }
+        self.timeline.splice(self.supplied, frame as i64);
+    }
+
+    /// Output frames until a splice made now is heard, once the tempo is `tempo`.
+    pub(crate) fn frames_until_splice(&self, tempo: f64) -> f64 {
+        let ready = self.session.output_ready() as f64;
+        let ahead = self.supplied as f64 - self.session.position() - ready * self.applied_tempo();
+        self.hold as f64 + ready + ahead / tempo
+    }
+
+    fn applied_tempo(&self) -> f64 {
+        self.session.applied_parameters().tempo()
+    }
+
+    /// Repeats a part of the track, in seconds. False when there is no such part.
+    pub fn set_loop(&mut self, from: f64, to: f64) -> bool {
+        if to.is_nan() {
+            return false; // `min` would hide it
+        }
+        let to = to.min(self.duration());
+        if !(from >= 0.0 && to - from >= MIN_LOOP_SECONDS) {
+            return false;
+        }
+        let frame = |seconds: f64| (seconds * self.sample_rate).round() as i64;
+        self.timeline.set_loop(Some((frame(from), frame(to))));
+        true
+    }
+
+    pub fn clear_loop(&mut self) {
+        self.timeline.set_loop(None);
+    }
+
+    pub fn loop_region(&self) -> Option<(f64, f64)> {
+        let seconds = |frame: i64| frame as f64 / self.sample_rate;
+        self.timeline
+            .looping()
+            .map(|(from, to)| (seconds(from), seconds(to)))
+    }
+
+    fn is_in_loop(&self, frame: f64) -> bool {
+        self.timeline
+            .looping()
+            .is_some_and(|(from, to)| (from as f64..to as f64).contains(&frame))
+    }
+
     /// Frames between a seek and the deck being heard again.
     pub(crate) fn refill_frames(&self) -> usize {
         let seconds = if self.fine_steps() {
@@ -183,9 +269,11 @@ impl Deck {
     }
 
     /// Where a playing deck will be `frames` from now.
-    pub(crate) fn position_after(&self, frames: usize) -> f64 {
-        let moving = frames.saturating_sub(self.hold) as f64;
-        self.position() + moving * self.tempo / self.sample_rate
+    pub(crate) fn position_after(&self, frames: f64) -> f64 {
+        let moving = (frames - self.hold as f64).max(0.0);
+        let ready = moving.min(self.session.output_ready() as f64);
+        let moved = ready * self.applied_tempo() + (moving - ready) * self.tempo;
+        self.timeline.source_at(self.session.position() + moved) / self.sample_rate
     }
 
     pub(crate) fn grid(&self) -> Option<Grid> {
@@ -200,6 +288,8 @@ impl Deck {
         if self.session.seek(frame).is_err() {
             self.playing = false;
         }
+        self.timeline.restart();
+        self.supplied = frame;
     }
 
     /// 1.0 is the original tempo.
@@ -228,7 +318,8 @@ impl Deck {
 
     /// Where the listener is in the track, in seconds.
     pub fn position(&self) -> f64 {
-        (self.session.position() / self.sample_rate).min(self.duration())
+        let frame = self.timeline.source_at(self.session.position());
+        (frame / self.sample_rate).clamp(0.0, self.duration())
     }
 
     pub fn duration(&self) -> f64 {
@@ -276,6 +367,7 @@ impl Deck {
         if let Ok(receipt) = stamp.consumed(stamp.frames) {
             let _ = self.session.acknowledge(receipt);
         }
+        self.timeline.heard(self.session.position());
         stamp.frames
     }
 
@@ -312,21 +404,37 @@ impl Deck {
             return false;
         };
         let wanted = (request.frames * 2).min(self.scratch.len());
-        let start = (request.start_frame as usize * 2).min(self.samples.len());
-        let available = wanted.min(self.samples.len() - start);
-        self.scratch[..available].copy_from_slice(&self.samples[start..start + available]);
-        self.scratch[available..wanted].fill(0.0);
+        self.timeline.read(
+            request.start_frame,
+            &self.samples,
+            &mut self.scratch[..wanted],
+        );
+        self.supplied = request.start_frame + wanted as u64 / 2;
         self.session
             .supply(request, &self.scratch[..wanted])
             .is_ok()
     }
 
     fn fine_steps(&self) -> bool {
-        self.pitch() / self.tempo > FINE_STEP_RATIO
+        self.fine_steps_at(self.tempo)
+    }
+
+    /// Whether the stretcher works in steps of another size at this tempo. The
+    /// change moves the beat by a few milliseconds, and only a seek undoes that.
+    pub(crate) fn changes_steps(&self, tempo: f64) -> bool {
+        self.fine_steps_at(tempo) != self.fine_steps_at(self.applied_tempo())
+    }
+
+    fn fine_steps_at(&self, tempo: f64) -> bool {
+        self.pitch_at(tempo) / tempo > FINE_STEP_RATIO
     }
 
     fn pitch(&self) -> f64 {
-        let follow = if self.key_lock { 1.0 } else { self.tempo };
+        self.pitch_at(self.tempo)
+    }
+
+    fn pitch_at(&self, tempo: f64) -> f64 {
+        let follow = if self.key_lock { 1.0 } else { tempo };
         follow * 2f64.powf(self.semitones / 12.0)
     }
 

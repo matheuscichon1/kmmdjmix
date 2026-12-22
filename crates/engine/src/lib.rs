@@ -2,8 +2,15 @@
 //! commands and decoded audio, and returns samples and state.
 #![forbid(unsafe_code)]
 
+mod channel;
 mod deck;
 mod engine;
+mod filters;
+mod fx;
+mod limiter;
+mod timeline;
 
+pub use channel::Band;
 pub use deck::{Deck, Grid, RenderMode};
-pub use engine::{Command, CommandError, DeckId, Engine};
+pub use engine::{Command, CommandError, DeckId, Engine, Meters};
+pub use fx::Fx;
