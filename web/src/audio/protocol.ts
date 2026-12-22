@@ -14,17 +14,36 @@ export type DeckState = {
   tempo: number
   /** Times the audio had to go silent because processing fell behind. */
   underruns: number
+  /** Seconds. */
+  loop: { from: number; to: number } | null
+  /** Loudest sample after the fader, since the last report. */
+  level: number
 }
-export type EngineState = Record<DeckId, DeckState>
+export type EngineState = Record<DeckId, DeckState> & {
+  /** Loudest sample of the mix. Above 1 the limiter is working. */
+  master: number
+}
+
+export const BANDS = ['low', 'mid', 'high'] as const
+export type Band = (typeof BANDS)[number]
+export type Fx = 'echo' | 'reverb' | 'sweep'
 
 export type Command =
-  | { type: 'play' | 'pause' | 'sync'; deck: DeckId }
-  | { type: 'seek'; deck: DeckId; seconds: number }
+  | { type: 'play' | 'pause' | 'sync' | 'clearLoop'; deck: DeckId }
+  /** `jump` keeps the beat and never goes silent; `seek` is exact. */
+  | { type: 'seek' | 'jump'; deck: DeckId; seconds: number }
+  | { type: 'loop'; deck: DeckId; from: number; to: number }
   | { type: 'tempo'; deck: DeckId; rate: number }
   | { type: 'keyLock'; deck: DeckId; on: boolean }
   | { type: 'semitones'; deck: DeckId; value: number }
   | { type: 'grid'; deck: DeckId; grid: Grid | null }
   | { type: 'gain'; deck: DeckId; value: number }
+  /** 0 removes the band, 1 leaves it alone, 2 is 6 dB more. */
+  | { type: 'eq'; deck: DeckId; band: Band; value: number }
+  /** -1 to 0 removes highs, 0 to 1 removes lows. */
+  | { type: 'filter'; deck: DeckId; value: number }
+  | { type: 'fx'; deck: DeckId; fx: Fx; beats: number }
+  | { type: 'fxAmount'; deck: DeckId; value: number }
   | { type: 'crossfader'; value: number }
 
 /** Indexed by the return value of `engine_command`. */
@@ -44,6 +63,17 @@ export const COMMANDS = {
   clearGrid: 8,
   gain: 9,
   crossfader: 10,
+  jump: 11,
+  loop: 12,
+  clearLoop: 13,
+  low: 14,
+  mid: 15,
+  high: 16,
+  filter: 17,
+  echo: 18,
+  reverb: 19,
+  sweep: 20,
+  fxAmount: 21,
 } as const
 
 /** Page to worklet. Each request gets one reply with the same id. */
@@ -52,10 +82,13 @@ export type Request =
   | { type: 'beginTrack'; deck: DeckId; frames: number }
   | { type: 'pushSamples'; deck: DeckId; samples: Float32Array }
   | { type: 'finishTrack'; deck: DeckId }
+  | { type: 'record'; on: boolean }
 
 export type ToWorklet = { id: number; request: Request }
 export type FromWorklet =
   | { type: 'reply'; id: number; result: CommandResult }
   | { type: 'state'; state: EngineState }
+  /** Interleaved stereo. The last piece of a recording comes before the reply to `record`. */
+  | { type: 'recorded'; samples: Float32Array }
 
 export const PROCESSOR_NAME = 'kmm-engine'

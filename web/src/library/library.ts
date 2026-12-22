@@ -35,7 +35,7 @@ export type LibraryState = {
 }
 
 export type TrackEdit = Partial<
-  Pick<Track, 'title' | 'artist' | 'bpm' | 'firstBeat' | 'key' | 'energy' | 'tags' | 'bpmChecked' | 'keyChecked'>
+  Pick<Track, 'title' | 'artist' | 'bpm' | 'firstBeat' | 'key' | 'energy' | 'tags' | 'cues' | 'bpmChecked' | 'keyChecked'>
 >
 type Opener = () => Promise<File>
 type Permission = { queryPermission(): Promise<PermissionState>; requestPermission(): Promise<PermissionState> }

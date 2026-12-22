@@ -112,7 +112,7 @@ test('works with keyboard only', async ({ page }) => {
   await choose(page, 'A', 'a.wav', { seconds: 20 })
   await choose(page, 'B', 'b.wav', { seconds: 21 })
   const reached = new Set<string>()
-  for (let i = 0; i < 50; i++) {
+  for (let i = 0; i < 100; i++) {
     await page.keyboard.press('Tab')
     reached.add(
       await page.evaluate(() => {

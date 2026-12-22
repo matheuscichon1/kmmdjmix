@@ -3,6 +3,7 @@ import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog'
 import { Selector } from '@astryxdesign/core/Selector'
 import { Switch } from '@astryxdesign/core/Switch'
 import { useRef, useState } from 'react'
+import { saveFile } from './format'
 import type { Library, LibraryState } from './library/library'
 
 const RANGES = [60, 70, 85, 100]
@@ -16,12 +17,7 @@ export function SettingsDialog({ state, library, onClose }: Props) {
   const input = useRef<HTMLInputElement>(null)
 
   async function download() {
-    const url = URL.createObjectURL(await library.backup())
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `kmmdjmix-${new Date().toLocaleDateString('sv')}.json`
-    link.click()
-    setTimeout(() => URL.revokeObjectURL(url), 60_000)
+    saveFile(await library.backup(), `kmmdjmix-${new Date().toLocaleDateString('sv')}.json`)
   }
 
   async function restore(file: File | undefined) {
@@ -53,7 +49,7 @@ export function SettingsDialog({ state, library, onClose }: Props) {
         <section className="finding" aria-label="Backup">
           <h3>Backup</h3>
           <p className="hint">
-            Guarda BPM, tom, energia, tags e shows. As músicas ficam de fora.{' '}
+            Guarda BPM, tom, cues, energia, tags e shows. As músicas ficam de fora.{' '}
             {settings.backedUpAt === null
               ? 'Você ainda não fez nenhum.'
               : `O último foi em ${day.format(settings.backedUpAt)}.`}

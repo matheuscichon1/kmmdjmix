@@ -31,6 +31,7 @@ export class EngineClient {
   private readonly waiting = new Map<number, (result: CommandResult) => void>()
   private readonly listeners = new Set<(state: EngineState) => void>()
   private readonly loads: Record<DeckId, number> = { A: 0, B: 0 }
+  private onRecorded: ((samples: Float32Array) => void) | undefined
   private transfer: Promise<unknown> = Promise.resolve()
 
   static async create(): Promise<EngineClient> {
@@ -55,6 +56,8 @@ export class EngineClient {
     node.port.onmessage = ({ data }: MessageEvent<FromWorklet>) => {
       if (data.type === 'state') {
         this.listeners.forEach((listener) => listener(data.state))
+      } else if (data.type === 'recorded') {
+        this.onRecorded?.(data.samples)
       } else {
         this.waiting.get(data.id)?.(data.result)
         this.waiting.delete(data.id)
@@ -92,6 +95,18 @@ export class EngineClient {
   send(command: Command): Promise<CommandResult> {
     if (command.type === 'play') void this.context.resume()
     return this.request({ type: 'command', command })
+  }
+
+  /** Passes on the mix, as interleaved stereo, until `stopRecording`. */
+  async startRecording(onSamples: (samples: Float32Array) => void) {
+    this.onRecorded = onSamples
+    await this.request({ type: 'record', on: true })
+  }
+
+  /** Resolves once the last samples were passed on. */
+  async stopRecording() {
+    await this.request({ type: 'record', on: false })
+    this.onRecorded = undefined
   }
 
   /** Called about 30 times per second. Returns the unsubscribe function. */

@@ -25,8 +25,8 @@
 
 - [x] 1. Linha do tempo: `Jump`, `SetLoop`, `ClearLoop`, sync sem silêncio. Testes em `crates/engine/tests/timeline.rs`.
 - [x] 2. Canal: `SetEq`, `SetFilter`, `SetFx`, `SetFxAmount`, limitador, medidores. Testes em `crates/engine/tests/channel.rs`.
-- [ ] 3. Protocolo e telas do mixer: EQ, filtro, ganho, medidores, FX.
-- [ ] 4. Cues (8 por música, salvos na biblioteca), sugestões a partir da onda e do grid, loops de 1/2 a 32 tempos.
-- [ ] 5. Gravação em WAV com tracklist.
-- [ ] 6. Teclado, modo palco e trava.
+- [x] 3. Protocolo e telas do mixer: EQ, filtro, ganho, medidores, FX.
+- [x] 4. Cues (8 por música, salvos na biblioteca), sugestões a partir da onda e do grid, loops de 1/2 a 32 tempos.
+- [x] 5. Gravação em WAV com tracklist.
+- [x] 6. Teclado, modo palco e trava.
 - [ ] 7. Suítes, teste de 10 minutos, link atualizado.

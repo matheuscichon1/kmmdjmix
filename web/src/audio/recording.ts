@@ -1,0 +1,60 @@
+const SAMPLE_RATE = 48_000
+const HEADER_BYTES = 44
+/** Pieces joined into one blob, which the browser can move out of memory. */
+const PIECES_PER_BLOB = 40
+/** A WAV file cannot be larger than 4 GB, about 6 hours. */
+export const LONGEST_SECONDS = 6 * 60 * 60
+
+/** Collects 48 kHz stereo as 16-bit sound. */
+export class Recording {
+  private readonly blobs: Blob[] = []
+  private pieces: Int16Array<ArrayBuffer>[] = []
+  private samples = 0
+
+  get seconds() {
+    return this.samples / 2 / SAMPLE_RATE
+  }
+
+  push(samples: Float32Array) {
+    this.pieces.push(
+      Int16Array.from(samples, (x) => Math.round(Math.max(-1, Math.min(1, x)) * 32767)),
+    )
+    this.samples += samples.length
+    if (this.pieces.length >= PIECES_PER_BLOB) {
+      this.blobs.push(new Blob(this.pieces))
+      this.pieces = []
+    }
+  }
+
+  toWav() {
+    const bytes = this.samples * 2
+    const header = new DataView(new ArrayBuffer(HEADER_BYTES))
+    const text = (at: number, value: string) =>
+      [...value].forEach((char, i) => header.setUint8(at + i, char.charCodeAt(0)))
+    text(0, 'RIFF')
+    header.setUint32(4, HEADER_BYTES - 8 + bytes, true)
+    text(8, 'WAVEfmt ')
+    header.setUint32(16, 16, true)
+    header.setUint16(20, 1, true)
+    header.setUint16(22, 2, true)
+    header.setUint32(24, SAMPLE_RATE, true)
+    header.setUint32(28, SAMPLE_RATE * 4, true)
+    header.setUint16(32, 4, true)
+    header.setUint16(34, 16, true)
+    text(36, 'data')
+    header.setUint32(40, bytes, true)
+    return new Blob([header, ...this.blobs, ...this.pieces], { type: 'audio/wav' })
+  }
+}
+
+export type Listed = { seconds: number; title: string; artist: string }
+
+const two = (value: number) => String(Math.floor(value)).padStart(2, '0')
+export const hours = (seconds: number) =>
+  `${two(seconds / 3600)}:${two((seconds / 60) % 60)}:${two(seconds % 60)}`
+
+export const tracklist = (tracks: Listed[]) =>
+  [...tracks]
+    .sort((a, b) => a.seconds - b.seconds)
+    .map(({ seconds, title, artist }) => `${hours(seconds)} ${title}${artist && ` – ${artist}`}\n`)
+    .join('')

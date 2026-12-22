@@ -4,7 +4,7 @@ import { NumberInput } from '@astryxdesign/core/NumberInput'
 import { Slider } from '@astryxdesign/core/Slider'
 import { Switch } from '@astryxdesign/core/Switch'
 import { TextInput } from '@astryxdesign/core/TextInput'
-import { useEffect, useImperativeHandle, useRef, useState } from 'react'
+import { useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import type { DragEvent, Ref } from 'react'
 import type { EngineClient } from './audio/client'
 import { DecodeError } from './audio/decode'
@@ -12,9 +12,14 @@ import type { DeckId } from './audio/protocol'
 import type { Waveform } from './audio/waveform'
 import { MovingWaveform, OverviewWaveform } from './DeckWaveform'
 import { clock, formatBpm, parseBpm } from './format'
+import { FxStrip } from './FxStrip'
+import type { DeckAction } from './keyboard'
 import { camelot, keyName, shiftKey } from './library/camelot'
+import { atNearestBeat, putCue, suggestCues } from './library/cues'
+import type { Cues } from './library/cues'
 import type { TrackEdit } from './library/library'
 import type { Track } from './library/types'
+import { CuePads, LoopPads } from './Pads'
 import { useDeckState } from './useDeckState'
 
 type Message = { status: 'info' | 'error'; text: string }
@@ -25,6 +30,8 @@ const MESSAGES = {
   tooLong: 'Esta track tem mais de 20 minutos, o limite atual.',
   noGrid: 'Informe o BPM e marque o tempo 1 nos dois decks.',
   outOfRange: 'Os BPMs são distantes demais para sincronizar.',
+  noLoop: 'Não cabe um loop deste tamanho aqui.',
+  locked: 'Este deck está tocando com a trava ligada. Desligue a trava para fazer isso.',
 }
 const ONLY_TEMPO: Message = {
   status: 'info',
@@ -42,7 +49,10 @@ const percent = new Intl.NumberFormat('pt-BR', {
 })
 const formatSpeed = (speed: number) => `${percent.format(speed)}%`
 
-export type DeckHandle = { load: (track: Track) => void }
+export type DeckHandle = { load: (track: Track) => void; act: (action: DeckAction) => void }
+
+const KEYBOARD_LOOP_BEATS = 4
+const NO_CUES: Cues = []
 
 /** The deck's track as it sounds now, with speed and semitones applied. */
 export type Sounding = { bpm: number | null; key: number | null }
@@ -51,6 +61,8 @@ type Props = {
   ref: Ref<DeckHandle>
   id: DeckId
   client: EngineClient
+  /** While it plays, nothing may stop, move or replace the track. */
+  isGuarded: boolean
   track: Track | undefined
   /** Adds a file to the library. Undefined when it cannot be read. */
   onFile: (file: File) => Promise<Track | undefined>
@@ -60,7 +72,7 @@ type Props = {
   onSound: (sounding: Sounding) => void
 }
 
-export function DeckPanel({ ref, id, client, track, onFile, onOpen, onLoaded, onEdit, onSound }: Props) {
+export function DeckPanel({ ref, id, client, isGuarded, track, onFile, onOpen, onLoaded, onEdit, onSound }: Props) {
   const state = useDeckState(client, id)
   const [wave, setWave] = useState<Waveform>()
   const [loads, setLoads] = useState(0)
@@ -74,17 +86,23 @@ export function DeckPanel({ ref, id, client, track, onFile, onOpen, onLoaded, on
   const [typedBpm, setTypedBpm] = useState<string>()
   const [scrubbing, setScrubbing] = useState<number>()
   const [dragging, setDragging] = useState(false)
+  const [fxOn, setFxOn] = useState(false)
   const latestLoad = useRef(0)
   const fileInput = useRef<HTMLInputElement>(null)
 
   const name = track ? [track.title, track.artist].filter(Boolean).join(' – ') : ''
   const loaded = state?.loaded ?? false
   const playing = state?.playing ?? false
+  const isLocked = isGuarded && playing
   const duration = loaded ? state!.duration : 0
   const position = scrubbing ?? (loaded ? state!.position : 0)
 
   async function load(source: File | Track | undefined) {
     if (!source) return
+    if (isLocked) {
+      setMessage({ status: 'error', text: MESSAGES.locked })
+      return
+    }
     const turn = ++latestLoad.current
     setLoading(true)
     setMessage(undefined)
@@ -111,7 +129,6 @@ export function DeckPanel({ ref, id, client, track, onFile, onOpen, onLoaded, on
     }
   }
 
-  useImperativeHandle(ref, () => ({ load: (track) => void load(track) }))
 
   function drop(event: DragEvent) {
     event.preventDefault()
@@ -121,19 +138,70 @@ export function DeckPanel({ ref, id, client, track, onFile, onOpen, onLoaded, on
 
   const bpm = track?.bpm ?? null
   const firstBeat = track?.firstBeat ?? null
-  const grid = bpm !== null && firstBeat !== null ? { bpm, firstBeat } : null
+  const grid = useMemo(
+    () => (bpm !== null && firstBeat !== null ? { bpm, firstBeat } : null),
+    [bpm, firstBeat],
+  )
 
   // The engine forgets the beats with each new track.
   useEffect(() => {
-    const grid = bpm !== null && firstBeat !== null ? { bpm, firstBeat } : null
     void client.send({ type: 'grid', deck: id, grid })
-  }, [client, id, bpm, firstBeat, loads])
+  }, [client, id, grid, loads])
 
   const rate = 1 + speed / 100
   const soundingBpm = bpm === null ? null : bpm * rate
   const shift = semitones + (keyLock ? 0 : 12 * Math.log2(rate))
   const soundingKey = track?.key == null ? null : shiftKey(track.key, shift)
   useEffect(() => onSound({ bpm: soundingBpm, key: soundingKey }), [onSound, soundingBpm, soundingKey])
+
+  const ownCues = track?.cues
+  const cues = useMemo(
+    () => ownCues ?? (wave && grid ? suggestCues(wave, grid) : NO_CUES),
+    [ownCues, wave, grid],
+  )
+
+  function pressCue(slot: number) {
+    if (!track || !loaded) return
+    setMessage(undefined)
+    const cue = cues[slot]
+    if (cue) void client.send({ type: 'jump', deck: id, seconds: cue.position })
+    else {
+      const next = { name: `Cue ${slot + 1}`, position: atNearestBeat(position, grid) }
+      onEdit(track.id, { cues: putCue(cues, slot, next) })
+    }
+  }
+
+  async function pressLoop(beats: number) {
+    if (!loaded || !grid) return
+    setMessage(undefined)
+    const beat = 60 / grid.bpm
+    const active = state!.loop
+    if (active && Math.abs(active.to - active.from - beats * beat) < 0.001) {
+      await client.send({ type: 'clearLoop', deck: id })
+      return
+    }
+    const from = active?.from ?? atNearestBeat(position, grid)
+    const to = from + beats * beat
+    const result =
+      to > duration ? 'outOfRange' : await client.send({ type: 'loop', deck: id, from, to })
+    if (result !== 'ok') setMessage({ status: 'error', text: MESSAGES.noLoop })
+  }
+
+  function toggle() {
+    if (isLocked) setMessage({ status: 'error', text: MESSAGES.locked })
+    else if (loaded) void client.send({ type: playing ? 'pause' : 'play', deck: id })
+  }
+
+  function act(action: DeckAction) {
+    if (action.type === 'toggle') toggle()
+    else if (action.type === 'sync') loaded && void sync()
+    else if (action.type === 'cue') pressCue(action.slot)
+    else if (action.type === 'fx') setFxOn(!fxOn)
+    else if (state?.loop) void client.send({ type: 'clearLoop', deck: id })
+    else void pressLoop(KEYBOARD_LOOP_BEATS)
+  }
+
+  useImperativeHandle(ref, () => ({ load: (track) => void load(track), act }))
 
   function seek(seconds: number) {
     setScrubbing(seconds)
@@ -184,7 +252,11 @@ export function DeckPanel({ ref, id, client, track, onFile, onOpen, onLoaded, on
           <p className="track" title={name}>
             {loading ? 'Abrindo…' : name || 'Solte uma música aqui'}
           </p>
-          <Button label="Escolher música" size="sm" onClick={() => fileInput.current?.click()} />
+          <Button
+            label="Escolher música"
+            size="sm"
+            isDisabled={isLocked}
+            onClick={() => fileInput.current?.click()} />
           <input
             ref={fileInput}
             type="file"
@@ -227,6 +299,8 @@ export function DeckPanel({ ref, id, client, track, onFile, onOpen, onLoaded, on
                 wave={wave}
                 client={client}
                 grid={grid}
+                cues={cues}
+                isLocked={isLocked}
                 scrubbing={scrubbing}
                 onScrub={setScrubbing}
                 onScrubEnd={seek}
@@ -234,7 +308,9 @@ export function DeckPanel({ ref, id, client, track, onFile, onOpen, onLoaded, on
             )}
           </div>
           <div className="overview">
-            {loaded && wave && <OverviewWaveform id={id} wave={wave} />}
+            {loaded && wave && (
+              <OverviewWaveform id={id} wave={wave} cues={cues} loop={state!.loop} />
+            )}
             <Slider
               label="Posição"
               isLabelHidden
@@ -242,7 +318,7 @@ export function DeckPanel({ ref, id, client, track, onFile, onOpen, onLoaded, on
               max={duration || 1}
               step={1}
               value={position}
-              isDisabled={!loaded}
+              isDisabled={!loaded || isLocked}
               formatValue={clock}
               onChange={(seconds: number) => setScrubbing(seconds)}
               onChangeEnd={seek}
@@ -265,6 +341,7 @@ export function DeckPanel({ ref, id, client, track, onFile, onOpen, onLoaded, on
           <output>{formatSpeed(speed)}</output>
           <Button
             label="Zerar"
+            isDisabled={isLocked}
             size="sm"
             variant="ghost"
             onClick={() => {
@@ -275,45 +352,41 @@ export function DeckPanel({ ref, id, client, track, onFile, onOpen, onLoaded, on
         </div>
       </div>
 
-      <div className="transport">
-        <Button
-          label={playing ? 'Pausar' : 'Tocar'}
-          variant="primary"
-          width={92}
+      <CuePads
+        cues={cues}
+        suggested={!ownCues}
+        isDisabled={!loaded}
+        onPress={pressCue}
+        onRemove={(slot) => track && onEdit(track.id, { cues: putCue(cues, slot, null) })}
+      />
+      <div className="strips">
+        <LoopPads
+          loop={state?.loop ?? null}
+          grid={grid}
           isDisabled={!loaded}
-          onClick={() => void client.send({ type: playing ? 'pause' : 'play', deck: id })}
+          onLoop={(beats) => void pressLoop(beats)}
         />
-        <Button label="Sincronizar" isDisabled={!loaded} onClick={() => void sync()} />
-        <TextInput
-          label="BPM"
-          inputMode="decimal"
-          width={76}
-          value={typedBpm ?? (bpm === null ? '' : formatBpm(bpm))}
-          isDisabled={!loaded}
-          onChange={typeBpm}
-          onEnter={() => setTypedBpm(undefined)}
-        />
-        <Button
-          label="Marcar tempo 1 aqui"
-          isDisabled={!loaded}
-          onClick={() => {
-            setMessage(undefined)
-            if (track) onEdit(track.id, { firstBeat: position })
-          }}
-        />
-        <NumberInput
-          label="Semitons"
-          width={72}
-          min={-12}
-          max={12}
-          isIntegerOnly
-          hasNumberSteppers
-          value={semitones}
-          onChange={(value) => {
-            setSemitones(value)
-            void client.send({ type: 'semitones', deck: id, value })
-          }}
-        />
+        <div className="strip semitones">
+          <span className="strip-name" aria-hidden="true">
+            Semitons
+          </span>
+          <NumberInput
+            label="Semitons"
+            isLabelHidden
+            size="sm"
+            width={72}
+            min={-12}
+            max={12}
+            isIntegerOnly
+            hasNumberSteppers
+            value={semitones}
+            onChange={(value) => {
+              setSemitones(value)
+              void client.send({ type: 'semitones', deck: id, value })
+            }}
+          />
+        </div>
+        <FxStrip id={id} client={client} isOn={fxOn} onToggle={() => setFxOn(!fxOn)} />
         <Switch
           size="sm"
           label="Manter tom"
@@ -321,6 +394,34 @@ export function DeckPanel({ ref, id, client, track, onFile, onOpen, onLoaded, on
           onChange={(on) => {
             setKeyLock(on)
             void client.send({ type: 'keyLock', deck: id, on })
+          }}
+        />
+      </div>
+
+      <div className="transport">
+        <Button
+          label={playing ? 'Pausar' : 'Tocar'}
+          variant="primary"
+          width={92}
+          isDisabled={!loaded || isLocked}
+          onClick={toggle}
+        />
+        <Button label="Sincronizar" isDisabled={!loaded} onClick={() => void sync()} />
+        <TextInput
+          label="BPM"
+          inputMode="decimal"
+          width={76}
+          value={typedBpm ?? (bpm === null ? '' : formatBpm(bpm))}
+          isDisabled={!loaded || isLocked}
+          onChange={typeBpm}
+          onEnter={() => setTypedBpm(undefined)}
+        />
+        <Button
+          label="Marcar tempo 1 aqui"
+          isDisabled={!loaded || isLocked}
+          onClick={() => {
+            setMessage(undefined)
+            if (track) onEdit(track.id, { firstBeat: position })
           }}
         />
       </div>

@@ -1,18 +1,24 @@
-import { Slider } from '@astryxdesign/core/Slider'
+import { Button } from '@astryxdesign/core/Button'
+import { Switch } from '@astryxdesign/core/Switch'
 import { Theme } from '@astryxdesign/core/theme'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { EngineClient } from './audio/client'
-import { DECKS } from './audio/protocol'
 import type { DeckId } from './audio/protocol'
 import { DeckPanel } from './DeckPanel'
 import type { DeckHandle, Sounding } from './DeckPanel'
+import { useShortcuts } from './keyboard'
+import type { DeckAction } from './keyboard'
 import { Library } from './library/library'
 import { evenGain } from './library/loudness'
 import { BrowserStore, temporaryStore } from './library/store'
+import { Mixer } from './Mixer'
+import { Recorder } from './Recorder'
+import { ShortcutsDialog } from './ShortcutsDialog'
 import { TrackList } from './TrackList'
 import { deckThemes } from './theme'
 import { useLibrary } from './useLibrary'
 import { useShowLog } from './useShowLog'
+import { useStage } from './useStage'
 
 const supported = 'showOpenFilePicker' in window && 'audioWorklet' in AudioContext.prototype
 
@@ -121,6 +127,11 @@ function Desk({ client, library }: { client: EngineClient; library: Library }) {
   const byId = useMemo(() => new Map(state.tracks.map((track) => [track.id, track])), [state.tracks])
   const trackOn = (id: DeckId) => byId.get(onDecks[id] ?? '')
   useShowLog(client, library, onDecks)
+  const stage = useStage()
+  const [helping, setHelping] = useState(false)
+  useShortcuts(
+    useCallback((id: DeckId, action: DeckAction) => decks.current[id]?.act(action), []),
+  )
 
   useEffect(() => {
     const recheck = () => void library.recheck()
@@ -151,6 +162,7 @@ function Desk({ client, library }: { client: EngineClient; library: Library }) {
         }}
         id={id}
         client={client}
+        isGuarded={stage.locked}
         track={trackOn(id)}
         onFile={async (file) => (await library.addFiles([file]))[0]}
         onOpen={(track) => library.getFile(track)}
@@ -161,14 +173,26 @@ function Desk({ client, library }: { client: EngineClient; library: Library }) {
     </Theme>
   )
   return (
-    <main className="desk">
+    <main className={`desk${stage.on ? ' on-stage' : ''}`}>
       <header className="top">
         <h1>kmmdjmix</h1>
-        <AudioFailures client={client} />
+        <div className="top-actions">
+          <AudioFailures client={client} />
+          <Recorder client={client} trackOn={trackOn} />
+          {!stage.on && <Button label="Atalhos" size="sm" onClick={() => setHelping(true)} />}
+          {stage.on && (
+            <Switch size="sm" label="Trava" value={stage.locked} onChange={stage.setLocked} />
+          )}
+          <Button
+            label={stage.on ? 'Sair do modo palco' : 'Modo palco'}
+            size="sm"
+            onClick={stage.toggle}
+          />
+        </div>
       </header>
       <div className="decks">
         {deck('A')}
-        <Mixer client={client} trimA={trim('A')} trimB={trim('B')} />
+        <Mixer client={client} trims={{ A: trim('A'), B: trim('B') }} />
         {deck('B')}
       </div>
       <TrackList
@@ -178,60 +202,7 @@ function Desk({ client, library }: { client: EngineClient; library: Library }) {
         sounding={sounding}
         onLoad={(id, track) => decks.current[id]?.load(track)}
       />
+      {helping && <ShortcutsDialog onClose={() => setHelping(false)} />}
     </main>
-  )
-}
-
-/** Trims are the decibels that even out each track's volume. */
-type MixerProps = { client: EngineClient; trimA: number; trimB: number }
-
-function Mixer({ client, trimA, trimB }: MixerProps) {
-  const [volumes, setVolumes] = useState<Record<DeckId, number>>({ A: 70, B: 70 })
-  const [crossfader, setCrossfader] = useState(0)
-  const gainA = (volumes.A / 100) * 10 ** (trimA / 20)
-  const gainB = (volumes.B / 100) * 10 ** (trimB / 20)
-  useEffect(() => void client.send({ type: 'gain', deck: 'A', value: gainA }), [client, gainA])
-  useEffect(() => void client.send({ type: 'gain', deck: 'B', value: gainB }), [client, gainB])
-
-  return (
-    <section className="mixer" aria-label="Mixer">
-      <div className="volumes">
-        {DECKS.map((id) => (
-          <div key={id} className="fader">
-            <Theme theme={deckThemes[id]} mode="dark">
-              <Slider
-                label={`Volume ${id}`}
-                orientation="vertical"
-                value={volumes[id]}
-                formatValue={(value) => `${value}%`}
-                valueDisplay="none"
-                onChange={(value: number) => setVolumes((all) => ({ ...all, [id]: value }))}
-              />
-              <output>{volumes[id]}%</output>
-            </Theme>
-          </div>
-        ))}
-      </div>
-      <div className="crossfader">
-        <Slider
-          label="Crossfader"
-          min={-100}
-          max={100}
-          value={crossfader}
-          valueDisplay="none"
-          formatValue={(value) =>
-            value === 0 ? 'Centro' : `${Math.abs(value)}% para ${value < 0 ? 'A' : 'B'}`
-          }
-          onChange={(value: number) => {
-            setCrossfader(value)
-            void client.send({ type: 'crossfader', value: value / 100 })
-          }}
-        />
-        <div className="ends" aria-hidden="true">
-          <span>A</span>
-          <span>B</span>
-        </div>
-      </div>
-    </section>
   )
 }

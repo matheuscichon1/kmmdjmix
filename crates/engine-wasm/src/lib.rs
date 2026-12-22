@@ -5,17 +5,18 @@
 //! Every pointer argument must be the one returned by `engine_new`.
 #![allow(clippy::missing_safety_doc)]
 
-use kmm_engine::{Command, CommandError, Deck, DeckId, Engine, Grid, RenderMode};
+use kmm_engine::{Band, Command, CommandError, Deck, DeckId, Engine, Fx, Grid, RenderMode};
 
 /// Samples (not frames) the shared buffer holds.
 const BUFFER_LEN: usize = 96_000;
-const STATE_LEN: usize = 6;
+const STATE_LEN: usize = 8;
 
 pub struct Handle {
     engine: Engine,
     /// Audio in either direction: rendered blocks out, track chunks in.
     buffer: Vec<f32>,
     state: [f64; STATE_LEN],
+    meters: [f64; 3],
 }
 
 impl Handle {
@@ -38,6 +39,7 @@ pub extern "C" fn engine_new(sample_rate: u32) -> *mut Handle {
         engine: Engine::new(sample_rate, RenderMode::Realtime),
         buffer: vec![0.0; BUFFER_LEN],
         state: [0.0; STATE_LEN],
+        meters: [0.0; 3],
     }))
 }
 
@@ -106,6 +108,17 @@ pub unsafe extern "C" fn engine_command(
         8 => Command::SetGrid(id, None),
         9 => Command::SetGain(id, a as f32),
         10 => Command::SetCrossfader(a as f32),
+        11 => Command::Jump(id, a),
+        12 => Command::SetLoop(id, a, b),
+        13 => Command::ClearLoop(id),
+        14 => Command::SetEq(id, Band::Low, a as f32),
+        15 => Command::SetEq(id, Band::Mid, a as f32),
+        16 => Command::SetEq(id, Band::High, a as f32),
+        17 => Command::SetFilter(id, a as f32),
+        18 => Command::SetFx(id, Fx::Echo, a as f32),
+        19 => Command::SetFx(id, Fx::Reverb, a as f32),
+        20 => Command::SetFx(id, Fx::Sweep, a as f32),
+        21 => Command::SetFxAmount(id, a as f32),
         _ => return 2,
     };
     match (*handle).engine.apply(command) {
@@ -115,11 +128,13 @@ pub unsafe extern "C" fn engine_command(
     }
 }
 
-/// Points to: loaded, playing, position, duration, tempo, underruns.
+/// Points to: loaded, playing, position, duration, tempo, underruns, and where
+/// the loop starts and ends, which are equal when there is none.
 #[no_mangle]
 pub unsafe extern "C" fn engine_state(handle: *mut Handle, deck: u32) -> *const f64 {
     let handle = &mut *handle;
     let deck = handle.engine.deck(deck_id(deck));
+    let (from, to) = deck.loop_region().unwrap_or_default();
     handle.state = [
         deck.is_loaded() as u32 as f64,
         deck.is_playing() as u32 as f64,
@@ -127,6 +142,17 @@ pub unsafe extern "C" fn engine_state(handle: *mut Handle, deck: u32) -> *const 
         deck.duration(),
         deck.tempo(),
         deck.underruns() as f64,
+        from,
+        to,
     ];
     handle.state.as_ptr()
+}
+
+/// Points to the loudest samples since the last call: deck A, deck B, the mix.
+#[no_mangle]
+pub unsafe extern "C" fn engine_meters(handle: *mut Handle) -> *const f64 {
+    let handle = &mut *handle;
+    let meters = handle.engine.take_meters();
+    handle.meters = [meters.decks[0], meters.decks[1], meters.master].map(f64::from);
+    handle.meters.as_ptr()
 }

@@ -20,3 +20,12 @@ export function parseBpm(text: string) {
   const bpm = Number(text.trim().replace(',', '.'))
   return bpm >= 20 && bpm <= 400 ? bpm : undefined
 }
+
+export function saveFile(content: Blob, name: string) {
+  const url = URL.createObjectURL(content)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = name
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 60_000)
+}

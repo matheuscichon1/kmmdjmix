@@ -1,5 +1,6 @@
 import { camelot } from './camelot'
 import { DEFAULT_SETTINGS } from './types'
+import type { Cues } from './cues'
 import type { Settings, Show, Track } from './types'
 
 const APP = 'kmmdjmix'
@@ -29,6 +30,9 @@ export function readBackup(text: string): Backup | null {
 
 const isNumberOrNull = (value: unknown) => value === null || Number.isFinite(value)
 
+const isCue = (cue: Cues[number]) =>
+  cue === null || (Number.isFinite(cue?.position) && typeof cue?.name === 'string')
+
 function isTrack(value: Partial<Track> | null) {
   return (
     typeof value?.id === 'string' &&
@@ -36,6 +40,7 @@ function isTrack(value: Partial<Track> | null) {
     typeof value.artist === 'string' &&
     Array.isArray(value.places) &&
     Array.isArray(value.tags) &&
+    (value.cues === undefined || (Array.isArray(value.cues) && value.cues.every(isCue))) &&
     ['new', 'ready', 'error'].includes(value.status ?? '') &&
     [value.bpm, value.firstBeat, value.lufs, value.peak, value.energy].every(isNumberOrNull) &&
     (value.key === null || /^\d+[AB]$/.test(camelot(value.key ?? NaN)))

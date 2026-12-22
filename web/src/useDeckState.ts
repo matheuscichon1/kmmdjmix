@@ -9,6 +9,8 @@ const looksTheSame = (a: DeckState, b: DeckState) =>
     a.playing === b.playing &&
     a.duration === b.duration &&
     a.tempo === b.tempo &&
+    a.loop?.from === b.loop?.from &&
+    a.loop?.to === b.loop?.to &&
     Math.floor(a.position * 10) === Math.floor(b.position * 10))
 
 /**

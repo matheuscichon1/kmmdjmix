@@ -4,10 +4,38 @@ import type { EngineClient } from './audio/client'
 import type { DeckId, DeckState, Grid } from './audio/protocol'
 import { POINTS_PER_SECOND } from './audio/waveform'
 import type { Waveform } from './audio/waveform'
+import type { Cues } from './library/cues'
 
 /** Seconds of sound across the moving waveform, as heard. */
 const VISIBLE_SECONDS = 8
 const BEATS_PER_BAR = 4
+export const CUE_COLORS = ['#a8e635', '#ffd43b', '#ff6b6b', '#d18bff', '#3ddbd9', '#ff9e3d', '#8fb8ff', '#ff8fd0']
+const LOOP_COLOR = 'rgb(168 230 53 / 0.22)'
+
+type Loop = { from: number; to: number } | null
+
+/** Shows the loop and the cues over a wave that starts at `from`. */
+function drawMarks(
+  { context, width, height }: ReturnType<typeof prepare>,
+  cues: Cues,
+  loop: Loop,
+  from: number,
+  seconds: number,
+) {
+  const x = (at: number) => ((at - from) / seconds) * width
+  if (loop) {
+    context.fillStyle = LOOP_COLOR
+    context.fillRect(x(loop.from), 0, x(loop.to) - x(loop.from), height)
+  }
+  const size = 7 * devicePixelRatio
+  cues.forEach((cue, slot) => {
+    if (!cue) return
+    const at = x(cue.position)
+    context.fillStyle = CUE_COLORS[slot]
+    context.fillRect(at - devicePixelRatio, 0, 2 * devicePixelRatio, height)
+    context.fillRect(at, 0, size, size)
+  })
+}
 
 /** From bass to treble. */
 const COLORS: Record<DeckId, [number[], number[]]> = {
@@ -69,6 +97,8 @@ type MovingProps = {
   wave: Waveform
   client: EngineClient
   grid: Grid | null
+  cues: Cues
+  isLocked: boolean
   scrubbing: number | undefined
   onScrub: (seconds: number) => void
   onScrubEnd: (seconds: number) => void
@@ -100,7 +130,7 @@ export function MovingWaveform(props: MovingProps) {
     let last = performance.now()
     let frame = requestAnimationFrame(function draw(now) {
       frame = requestAnimationFrame(draw)
-      const { id, wave, grid, scrubbing } = latest.current
+      const { id, wave, grid, cues, scrubbing } = latest.current
       const state = deck.current
       if (!state) return
       // The engine reports 30 times a second; glide between its reports.
@@ -117,6 +147,7 @@ export function MovingWaveform(props: MovingProps) {
       const seconds = VISIBLE_SECONDS * state.tempo
       const from = shown.current - seconds / 2
       drawWave(area, id, wave, from, seconds)
+      drawMarks(area, cues, state.loop, from, seconds)
       const pixel = devicePixelRatio
       if (grid) {
         const beat = 60 / grid.bpm
@@ -150,7 +181,7 @@ export function MovingWaveform(props: MovingProps) {
       className="moving"
       aria-hidden="true"
       onPointerDown={(event) => {
-        if (!deck.current) return
+        if (!deck.current || props.isLocked) return
         event.currentTarget.setPointerCapture(event.pointerId)
         drag.current = { x: event.clientX, from: shown.current }
         props.onScrub(shown.current)
@@ -170,15 +201,19 @@ export function MovingWaveform(props: MovingProps) {
 }
 
 /** The whole track at a glance. */
-export function OverviewWaveform({ id, wave }: { id: DeckId; wave: Waveform }) {
+export function OverviewWaveform({ id, wave, cues, loop }: { id: DeckId; wave: Waveform; cues: Cues; loop: Loop }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     const element = canvas.current!
-    const draw = () =>
-      drawWave(prepare(element), id, wave, 0, wave.peaks.length / POINTS_PER_SECOND)
+    const draw = () => {
+      const area = prepare(element)
+      const seconds = wave.peaks.length / POINTS_PER_SECOND
+      drawWave(area, id, wave, 0, seconds)
+      drawMarks(area, cues, loop, 0, seconds)
+    }
     const resize = new ResizeObserver(draw)
     resize.observe(element)
     return () => resize.disconnect()
-  }, [id, wave])
+  }, [id, wave, cues, loop])
   return <canvas ref={canvas} className="whole" aria-hidden="true" />
 }

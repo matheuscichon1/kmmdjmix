@@ -1,3 +1,5 @@
+import type { Cues } from './cues'
+
 /** Where a file was seen. A track can be in several places. */
 export type Place = {
   /** A folder's id, or null for a file opened on its own. */
@@ -37,6 +39,8 @@ export type Track = {
   peak: number | null
   energy: number | null
   tags: string[]
+  /** Missing until the person changes the suggested ones. */
+  cues?: Cues
   addedAt: number
 }
 
