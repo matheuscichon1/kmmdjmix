@@ -19,8 +19,11 @@ const SAMPLE_RATE = 48_000
  * is briefly busy. Commands are heard a little later in exchange.
  */
 const LATENCY_SECONDS = 0.025
-/** One second of stereo. Must fit the buffer in `crates/engine-wasm`. */
-const CHUNK_SAMPLES = SAMPLE_RATE * 2
+/**
+ * Half a second of stereo. Copying a whole second takes about as long as an audio
+ * block lasts, and the other deck may be playing.
+ */
+const CHUNK_SAMPLES = SAMPLE_RATE
 
 // Newer than TypeScript's own types.
 type ContextWithStats = AudioContext & { playbackStats?: { underrunEvents: number } }

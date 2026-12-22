@@ -29,4 +29,14 @@
 - [x] 4. Cues (8 por música, salvos na biblioteca), sugestões a partir da onda e do grid, loops de 1/2 a 32 tempos.
 - [x] 5. Gravação em WAV com tracklist.
 - [x] 6. Teclado, modo palco e trava.
-- [ ] 7. Suítes, teste de 10 minutos, link atualizado.
+- [x] 7. Suítes, teste de 10 minutos, link atualizado.
+
+## Resultados e decisões
+
+- Teste de 10 minutos com dois decks, a -8% e +8%: passou, com 3 prazos perdidos e nenhum atraso.
+- EQ e filtro somam cerca de 10% ao processamento; com um efeito em cada deck, cerca de 30%. O teste de 10 minutos não usa efeitos.
+- Sync volta à pausa curta só quando muda o tamanho do passo do motor (tom muito acima do original).
+- A gravação fica na aba até ser baixada, com limite de 6 horas. Fechar a aba antes disso a perde.
+- Só conta como tocada a música que se ouve: com o fader fechado, ela não entra no histórico nem na tracklist.
+- Ainda não há como renomear um cue.
+- Som e efeitos não foram ouvidos por ninguém; os testes de som ficaram para o fim, a pedido.
