@@ -1,0 +1,60 @@
+{
+  "name": "kmmdjmix",
+  "productName": "kmmdjmix",
+  "version": "0.4.0",
+  "description": "Mixar, criar sets e ajustar tracks para shows",
+  "author": "kmmdjmix",
+  "private": true,
+  "type": "module",
+  "main": "main.js",
+  "scripts": {
+    "app": "npm --prefix ../web run build && node copy-app.js",
+    "start": "npm run app && electron .",
+    "test": "npm run app && node --test app.test.js",
+    "pack:win": "npm run app && electron-builder --win",
+    "pack:mac": "npm run app && electron-builder --mac",
+    "pack:linux": "npm run app && electron-builder --linux"
+  },
+  "build": {
+    "appId": "app.kmmdjmix",
+    "electronLanguages": [
+      "pt-BR",
+      "en-US"
+    ],
+    "files": [
+      "main.js",
+      "app/**"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "publish": null,
+    "win": {
+      "target": [
+        "nsis",
+        "zip"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "mac": {
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "category": "public.app-category.music"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "AudioVideo"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  }
+}

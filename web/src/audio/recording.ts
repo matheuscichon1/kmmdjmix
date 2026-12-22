@@ -1,15 +1,22 @@
 const SAMPLE_RATE = 48_000
 export const HEADER_BYTES = 44
-/** Pieces joined into one blob, which the browser can move out of memory. */
-const PIECES_PER_BLOB = 40
+/** Pieces joined into one blob, about 5 seconds, which the browser can move out of memory. */
+const PIECES_PER_BLOB = 10
 /** A WAV file cannot be larger than 4 GB, about 6 hours. */
 export const LONGEST_SECONDS = 6 * 60 * 60
 
 /** Collects 48 kHz stereo as 16-bit sound. */
 export class Recording {
-  private readonly blobs: Blob[] = []
   private pieces: Int16Array<ArrayBuffer>[] = []
-  private samples = 0
+  private samples: number
+
+  /** Goes on from `blobs`. Hands each new one to `keep`. */
+  constructor(
+    private readonly blobs: Blob[] = [],
+    private readonly keep: (blob: Blob) => void = () => {},
+  ) {
+    this.samples = blobs.reduce((sum, { size }) => sum + size, 0) / 2
+  }
 
   get seconds() {
     return this.samples / 2 / SAMPLE_RATE
@@ -21,7 +28,9 @@ export class Recording {
     )
     this.samples += samples.length
     if (this.pieces.length >= PIECES_PER_BLOB) {
-      this.blobs.push(new Blob(this.pieces))
+      const blob = new Blob(this.pieces)
+      this.blobs.push(blob)
+      this.keep(blob)
       this.pieces = []
     }
   }

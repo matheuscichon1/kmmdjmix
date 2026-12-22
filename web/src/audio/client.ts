@@ -1,4 +1,6 @@
 import { decodeFile } from './decode'
+import { Router } from './outputs'
+import { soundCards } from './sound-cards'
 import { WaveformBuilder } from './waveform'
 import type { Waveform } from './waveform'
 import workletUrl from './engine.worklet.ts?worker&url'
@@ -46,16 +48,20 @@ export class EngineClient {
     ])
     const node = new AudioWorkletNode(context, PROCESSOR_NAME, {
       numberOfInputs: 0,
-      outputChannelCount: [2],
+      numberOfOutputs: 2, // the mix and the headphones
+      outputChannelCount: [2, 2],
       processorOptions: { module },
     })
-    node.connect(context.destination)
-    return new EngineClient(context, node)
+    const router = new Router(context, node)
+    // Not awaited: a card that does not answer must not keep the app from opening.
+    void soundCards.attach(router)
+    return new EngineClient(context, node, router)
   }
 
   private constructor(
     readonly context: AudioContext,
     private readonly node: AudioWorkletNode,
+    private readonly router: Router,
   ) {
     node.port.onmessage = ({ data }: MessageEvent<FromWorklet>) => {
       if (data.type === 'state') {
@@ -99,6 +105,11 @@ export class EngineClient {
   send(command: Command): Promise<CommandResult> {
     if (command.type === 'play') void this.context.resume()
     return this.request({ type: 'command', command })
+  }
+
+  testOutput(which: 'main' | 'phones') {
+    void this.context.resume()
+    this.router.test(which)
   }
 
   /** Hands over the next track of a set. It must be on its deck already. */

@@ -58,12 +58,14 @@ pub extern "C" fn engine_buffer_len() -> usize {
     BUFFER_LEN
 }
 
-/// Renders interleaved stereo into the shared buffer.
+/// Renders interleaved stereo into the shared buffer, followed by as much for
+/// the headphones.
 #[no_mangle]
 pub unsafe extern "C" fn engine_render(handle: *mut Handle, frames: usize) {
     let Handle { engine, buffer, .. } = &mut *handle;
-    let len = (frames * 2).min(buffer.len());
-    engine.render(&mut buffer[..len]);
+    let len = (frames * 2).min(buffer.len() / 2);
+    let (out, cue) = buffer[..len * 2].split_at_mut(len);
+    engine.render_with_cue(out, cue);
 }
 
 #[no_mangle]
@@ -124,6 +126,10 @@ pub unsafe extern "C" fn engine_command(
         19 => Command::SetFx(id, Fx::Reverb, a as f32),
         20 => Command::SetFx(id, Fx::Sweep, a as f32),
         21 => Command::SetFxAmount(id, a as f32),
+        22 => Command::SetVolume(id, a as f32),
+        23 => Command::SetCue(id, a != 0.0),
+        24 => Command::SetCueMix(a as f32),
+        25 => Command::SetCueVolume(a as f32),
         _ => return 2,
     };
     match (*handle).engine.apply(command) {

@@ -33,11 +33,14 @@ const PER_DECK: Entry[] = [
   { name: 'double', label: 'Dobrar o loop', kind: 'button' },
   { name: 'fx', label: 'Ligar o efeito', kind: 'button' },
   { name: 'fxAmount', label: 'Intensidade do efeito', kind: 'fader' },
+  { name: 'phones', label: 'Ouvir no fone', kind: 'button' },
   { name: 'load', label: 'Carregar a música marcada', kind: 'button' },
 ]
 export type Target = { id: string; label: string; kind: Kind; deck: DeckId | null }
 export const TARGETS: Target[] = [
   { id: 'crossfader', label: 'Crossfader', kind: 'fader', deck: null },
+  { id: 'phonesVolume', label: 'Volume do fone', kind: 'fader', deck: null },
+  { id: 'phonesMix', label: 'Fone ou mixagem', kind: 'fader', deck: null },
   { id: 'browse', label: 'Andar pela lista', kind: 'dial', deck: null },
   ...DECKS.flatMap((deck) =>
     PER_DECK.map(({ name, label, kind }) => ({ id: `${name}${deck}`, label, kind, deck })),

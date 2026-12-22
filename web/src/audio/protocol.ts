@@ -38,7 +38,14 @@ export type Command =
   | { type: 'keyLock'; deck: DeckId; on: boolean }
   | { type: 'semitones'; deck: DeckId; value: number }
   | { type: 'grid'; deck: DeckId; grid: Grid | null }
+  /** The headphones hear it, unlike the volume. */
   | { type: 'gain'; deck: DeckId; value: number }
+  /** The fader, 0 to 1. A set ignores it. */
+  | { type: 'volume'; deck: DeckId; value: number }
+  /** Sends the deck to the headphones, whatever its volume. */
+  | { type: 'cue'; deck: DeckId; on: boolean }
+  /** 0 is the cued decks, 1 is the mix. */
+  | { type: 'cueMix' | 'cueVolume'; value: number }
   /** 0 removes the band, 1 leaves it alone, 2 is 6 dB more. */
   | { type: 'eq'; deck: DeckId; band: Band; value: number }
   /** -1 to 0 removes highs, 0 to 1 removes lows. */
@@ -108,6 +115,10 @@ export const COMMANDS = {
   reverb: 19,
   sweep: 20,
   fxAmount: 21,
+  volume: 22,
+  cue: 23,
+  cueMix: 24,
+  cueVolume: 25,
 } as const
 
 /** Page to worklet. Each request gets one reply with the same id. */

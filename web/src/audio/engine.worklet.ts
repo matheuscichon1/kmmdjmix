@@ -30,10 +30,14 @@ class EngineProcessor extends AudioWorkletProcessor {
 
   process(_inputs: Float32Array[][], outputs: Float32Array[][]) {
     const [left, right] = outputs[0]
+    const [cueLeft, cueRight] = outputs[1]
     const buffer = this.core.render(left.length)
+    const phones = this.core.phones()
     for (let i = 0; i < left.length; i++) {
       left[i] = buffer[i * 2]
       right[i] = buffer[i * 2 + 1]
+      cueLeft[i] = phones[i * 2]
+      cueRight[i] = phones[i * 2 + 1]
     }
     if (this.recording) this.record(buffer)
     this.framesUntilState -= left.length

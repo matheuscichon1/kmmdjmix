@@ -4,6 +4,7 @@ import { Theme } from '@astryxdesign/core/theme'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { EngineClient } from './audio/client'
 import type { DeckId } from './audio/protocol'
+import { soundCards } from './audio/sound-cards'
 import { DeckPanel } from './DeckPanel'
 import type { DeckHandle, Sounding } from './DeckPanel'
 import { useShortcuts } from './keyboard'
@@ -14,6 +15,7 @@ import { BrowserStore, temporaryStore } from './library/store'
 import { ControllerDialog } from './midi/ControllerDialog'
 import { midi } from './midi/midi'
 import { Mixer } from './Mixer'
+import { OutputDialog, outputProblem } from './OutputDialog'
 import { Recorder } from './Recorder'
 import { ShortcutsDialog } from './ShortcutsDialog'
 import { SetView } from './set/SetView'
@@ -26,6 +28,8 @@ import { useShowLog } from './useShowLog'
 import { useStage } from './useStage'
 
 const supported = 'showOpenFilePicker' in window && 'audioWorklet' in AudioContext.prototype
+
+const isInstalled = location.protocol === 'app:'
 
 let engine: Promise<EngineClient> | undefined
 /** One engine per page, even when React mounts twice in development. */
@@ -138,6 +142,8 @@ function Desk({ client, library }: { client: EngineClient; library: Library }) {
   const stage = useStage()
   const [helping, setHelping] = useState(false)
   const [plugging, setPlugging] = useState(false)
+  const [routing, setRouting] = useState(false)
+  const sound = useSyncExternalStore(soundCards.subscribe, soundCards.current)
   const midiState = useSyncExternalStore(midi.subscribe, midi.current)
   const { controllers } = state.settings
   useEffect(() => midi.setMaps(controllers), [controllers])
@@ -177,6 +183,14 @@ function Desk({ client, library }: { client: EngineClient; library: Library }) {
       }),
     [client, library],
   )
+
+  // Closing by accident would stop the music. Browsers ask by themselves only about unsaved work.
+  useEffect(() => {
+    if (!isInstalled) return
+    const ask = (event: BeforeUnloadEvent) => deckPlaying.current && event.preventDefault()
+    window.addEventListener('beforeunload', ask)
+    return () => window.removeEventListener('beforeunload', ask)
+  }, [])
 
   useEffect(
     () => library.setOnDecks([onDecks.A, onDecks.B].filter((id) => id !== undefined)),
@@ -221,8 +235,14 @@ function Desk({ client, library }: { client: EngineClient; library: Library }) {
           </nav>
         )}
         <div className="top-actions">
+          {sound.problem && (
+            <button type="button" className="warning" title={outputProblem(sound.problem)} onClick={() => setRouting(true)}>
+              Saída de som com problema
+            </button>
+          )}
           <AudioFailures client={client} />
           <Recorder client={client} trackOn={trackOn} />
+          {!stage.on && <Button label="Saídas" size="sm" onClick={() => setRouting(true)} />}
           {!stage.on && <Button label="Controladora" size="sm" onClick={() => setPlugging(true)} />}
           {!stage.on && <Button label="Atalhos" size="sm" onClick={() => setHelping(true)} />}
           {stage.on && (
@@ -238,7 +258,12 @@ function Desk({ client, library }: { client: EngineClient; library: Library }) {
       {/* Kept alive while out of sight: a deck may be playing. */}
       <div className="decks" hidden={isSet}>
         {deck('A')}
-        <Mixer client={client} trims={{ A: trim('A'), B: trim('B') }} />
+        <Mixer
+          client={client}
+          trims={{ A: trim('A'), B: trim('B') }}
+          hasPhones={sound.output.mode !== 'single'}
+          onOutputs={() => setRouting(true)}
+        />
         {deck('B')}
       </div>
       {isSet && (
@@ -261,6 +286,7 @@ function Desk({ client, library }: { client: EngineClient; library: Library }) {
         sounding={sounding}
         onLoad={(id, track) => decks.current[id]?.load(track)}
       />
+      {routing && <OutputDialog client={client} onClose={() => setRouting(false)} />}
       {plugging && (
         <ControllerDialog
           midi={midi}

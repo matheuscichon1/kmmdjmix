@@ -4,6 +4,7 @@ import type { Binding, ControlMap } from './map'
 /** From sources that quote the maker's MIDI list. Not yet tried on the real controller. */
 const FLX4: ControlMap = [
   { control: 'crossfader', from: 'b6:1f', fine: 'b6:3f' },
+  { control: 'phonesMix', from: 'b6:0c', fine: 'b6:2c' },
   { control: 'browse', from: 'b6:40' },
   ...DECKS.flatMap((deck, n): Binding[] => {
     const note = (control: string, first: string) => ({ control: control + deck, from: `9${n}:${first}` })
@@ -11,7 +12,7 @@ const FLX4: ControlMap = [
       control: control + deck, from: `b${n}:${first}`, fine: `b${n}:${fine}`,
     })
     return [
-      note('play', '0b'), note('return', '0c'), note('sync', '58'), note('loop', '4d'),
+      note('play', '0b'), note('return', '0c'), note('sync', '58'), note('loop', '4d'), note('phones', '54'),
       ...Array.from({ length: 8 }, (_, i) => ({ control: `cue${i + 1}${deck}`, from: `9${7 + n * 2}:0${i}` })),
       // The side, and the top with and without vinyl mode.
       ...['21', '22', '23'].map((first) => ({ control: `jog${deck}`, from: `b${n}:${first}`, around64: true })),

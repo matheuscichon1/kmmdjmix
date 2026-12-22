@@ -3,7 +3,7 @@ use crate::deck::{Deck, Grid, RenderMode, MAX_TEMPO, MIN_TEMPO};
 use crate::fx::{Fx, MAX_BEATS, MIN_BEATS};
 use crate::limiter::Limiter;
 use crate::set::Conductor;
-use std::f32::consts::FRAC_PI_4;
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_4};
 
 const RAMP_SECONDS: f32 = 0.005;
 /// Room for bringing quiet tracks up to the level of the others (12 dB).
@@ -46,8 +46,16 @@ pub enum Command {
     SetGrid(DeckId, Option<Grid>),
     /// Matches this deck to the other one, once.
     Sync(DeckId),
-    /// 0 to 1.
+    /// Up to 4. The headphones hear it, unlike the volume.
     SetGain(DeckId, f32),
+    /// The fader, 0 to 1. A set ignores it.
+    SetVolume(DeckId, f32),
+    /// Sends the deck to the headphones, whatever its volume.
+    SetCue(DeckId, bool),
+    /// What the headphones play: 0 is the cued decks, 1 is the mix.
+    SetCueMix(f32),
+    /// 0 to 1.
+    SetCueVolume(f32),
     /// 0 removes the band, 1 leaves it alone, 2 is 6 dB more.
     SetEq(DeckId, Band, f32),
     /// -1 to 0 removes highs, 0 to 1 removes lows.
@@ -81,6 +89,13 @@ pub struct Engine {
     limiter: Limiter,
     meters: Meters,
     gains: [f32; 2],
+    volumes: [f32; 2],
+    cued: [bool; 2],
+    cue_mix: f32,
+    cue_volume: f32,
+    /// Levels in the headphones: deck A, deck B, the mix. They glide too.
+    cue_levels: [f32; 3],
+    cue_limiter: Limiter,
     crossfader: f32,
     /// Level applied to each deck, gliding towards gain × crossfader.
     levels: [f32; 2],
@@ -97,6 +112,12 @@ impl Engine {
             limiter: Limiter::new(sample_rate as f32),
             meters: Meters::default(),
             gains: [DEFAULT_GAIN; 2],
+            volumes: [1.0; 2],
+            cued: [false; 2],
+            cue_mix: 0.0,
+            cue_volume: DEFAULT_GAIN,
+            cue_levels: [0.0; 3],
+            cue_limiter: Limiter::new(sample_rate as f32),
             crossfader: 0.0,
             levels: [0.0; 2],
             level_step: 1.0 / (sample_rate as f32 * RAMP_SECONDS),
@@ -141,6 +162,14 @@ impl Engine {
             Command::SetGain(id, gain) if gain.is_finite() => {
                 self.set_gain(id, gain);
             }
+            Command::SetVolume(id, volume) if volume.is_finite() => {
+                self.volumes[id as usize] = volume.clamp(0.0, 1.0);
+            }
+            Command::SetCue(id, on) => self.cued[id as usize] = on,
+            Command::SetCueMix(mix) if mix.is_finite() => self.cue_mix = mix.clamp(0.0, 1.0),
+            Command::SetCueVolume(volume) if volume.is_finite() => {
+                self.cue_volume = volume.clamp(0.0, 1.0);
+            }
             Command::SetCrossfader(x) if x.is_finite() => self.crossfader = x.clamp(-1.0, 1.0),
             Command::SetEq(id, band, gain) if gain.is_finite() => {
                 self.channels[id as usize].set_band(band, gain);
@@ -157,6 +186,9 @@ impl Engine {
                 self.channels[id as usize].effects.amount = amount.clamp(0.0, 1.0);
             }
             Command::SetGain(..)
+            | Command::SetVolume(..)
+            | Command::SetCueMix(_)
+            | Command::SetCueVolume(_)
             | Command::SetCrossfader(_)
             | Command::SetEq(..)
             | Command::SetFilter(..)
@@ -207,12 +239,24 @@ impl Engine {
 
     /// Writes interleaved stereo within -1 to 1, 2 ms after it was mixed.
     pub fn render(&mut self, out: &mut [f32]) {
+        self.render_with_cue(out, &mut []);
+    }
+
+    /// Also writes what the headphones play, in step with the mix. `cue` is as
+    /// long as `out`, or empty when nobody listens.
+    pub fn render_with_cue(&mut self, out: &mut [f32], cue: &mut [f32]) {
         let mut deck_audio = [0.0; BLOCK * 2];
         let mut rest = out;
+        let mut cue_rest = cue;
+        cue_rest.fill(0.0);
         while !rest.is_empty() {
             let frames = self.run_set((rest.len() / 2).min(BLOCK));
             let (block, after) = rest.split_at_mut(frames * 2);
             rest = after;
+            let cue_len = block.len().min(cue_rest.len());
+            let (cue_block, cue_after) = cue_rest.split_at_mut(cue_len);
+            cue_rest = cue_after;
+            let cue_targets = self.cue_targets();
             let targets = self.target_levels();
             block.fill(0.0);
             for (i, target) in targets.into_iter().enumerate() {
@@ -225,6 +269,13 @@ impl Engine {
                 deck.render(audio);
                 let channel = &mut self.channels[i];
                 channel.run(audio);
+                mix_in(
+                    cue_block,
+                    audio,
+                    &mut self.cue_levels[i],
+                    cue_targets[i],
+                    self.level_step,
+                );
                 for frame in audio.chunks_mut(2) {
                     let distance = target - self.levels[i];
                     self.levels[i] += distance.clamp(-self.level_step, self.level_step);
@@ -237,7 +288,15 @@ impl Engine {
                 }
             }
             self.meters.master = self.meters.master.max(peak(block));
+            mix_in(
+                cue_block,
+                block,
+                &mut self.cue_levels[2],
+                cue_targets[2],
+                self.level_step,
+            );
             self.limiter.run(block);
+            self.cue_limiter.run(cue_block);
         }
     }
 
@@ -270,7 +329,32 @@ impl Engine {
             return [self.gains[0] * levels[0], self.gains[1] * levels[1]];
         }
         let angle = (self.crossfader + 1.0) * FRAC_PI_4;
-        [self.gains[0] * angle.cos(), self.gains[1] * angle.sin()]
+        [
+            self.gains[0] * self.volumes[0] * angle.cos(),
+            self.gains[1] * self.volumes[1] * angle.sin(),
+        ]
+    }
+
+    /// Before the fader and the effects, so a track can be prepared unheard.
+    fn cue_targets(&self) -> [f32; 3] {
+        let angle = self.cue_mix * FRAC_PI_2;
+        let deck = |i: usize| {
+            if self.cued[i] {
+                self.gains[i] * self.cue_volume * angle.cos()
+            } else {
+                0.0
+            }
+        };
+        [deck(0), deck(1), self.cue_volume * angle.sin()]
+    }
+}
+
+/// Adds `from` at a level that glides to `target`.
+fn mix_in(to: &mut [f32], from: &[f32], level: &mut f32, target: f32, step: f32) {
+    for (to, from) in to.chunks_mut(2).zip(from.chunks(2)) {
+        *level += (target - *level).clamp(-step, step);
+        to[0] += from[0] * *level;
+        to[1] += from[1] * *level;
     }
 }
 

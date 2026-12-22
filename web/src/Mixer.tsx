@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from 'react'
 import type { EngineClient } from './audio/client'
 import type { Band, DeckId, EngineState } from './audio/protocol'
 import { Knob } from './Knob'
-import { useFader } from './midi/controls'
+import { useControls, useFader, useLights } from './midi/controls'
+import { Phones } from './Phones'
 import { deckThemes } from './theme'
 
 const decibels = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1, signDisplay: 'exceptZero' })
@@ -19,9 +20,9 @@ const formatFilter = (value: number) =>
     : `${value < 0 ? 'corta agudos' : 'corta graves'}, ${Math.round(Math.abs(value) * 100)}%`
 
 /** Trims are the decibels that even out each track's volume. */
-type Props = { client: EngineClient; trims: Record<DeckId, number> }
+type Props = { client: EngineClient; trims: Record<DeckId, number>; hasPhones: boolean; onOutputs: () => void }
 
-export function Mixer({ client, trims }: Props) {
+export function Mixer({ client, trims, hasPhones, onOutputs }: Props) {
   const [crossfader, setCrossfader] = useState(0)
   function cross(value: number) {
     setCrossfader(value)
@@ -30,16 +31,19 @@ export function Mixer({ client, trims }: Props) {
   useFader('crossfader', crossfader, -100, 100, cross)
   const channel = (id: DeckId) => (
     <Theme theme={deckThemes[id]} mode="dark">
-      <Channel id={id} client={client} trim={trims[id]} />
+      <Channel id={id} client={client} trim={trims[id]} onPhones={hasPhones ? undefined : onOutputs} />
     </Theme>
   )
   return (
     <section className="mixer" aria-label="Mixer">
       <div className="channels">
         {channel('A')}
-        <Meter client={client} read={(state) => state.master} name="Nível geral" />
+        <div className="middle">
+          <Meter client={client} read={(state) => state.master} name="Nível geral" />
+        </div>
         {channel('B')}
       </div>
+      <Phones client={client} />
       <div className="crossfader">
         <Slider
           label="Crossfader"
@@ -61,7 +65,20 @@ export function Mixer({ client, trims }: Props) {
   )
 }
 
-function Channel({ id, client, trim }: { id: DeckId; client: EngineClient; trim: number }) {
+type ChannelProps = {
+  id: DeckId
+  client: EngineClient
+  trim: number
+  /** Given while there is no output for the headphones. */
+  onPhones: (() => void) | undefined
+}
+
+function Channel({ id, client, trim, onPhones }: ChannelProps) {
+  const [cued, setCued] = useState(false)
+  useEffect(() => void client.send({ type: 'cue', deck: id, on: cued }), [client, id, cued])
+  const toggleCue = () => setCued((cued) => !cued)
+  useControls({ [`phones${id}`]: { press: toggleCue } })
+  useLights({ [`phones${id}`]: cued })
   const [volume, setVolume] = useState(70)
   const [boost, setBoost] = useState(1)
   const [bands, setBands] = useState<Record<Band, number>>({ low: 1, mid: 1, high: 1 })
@@ -80,8 +97,9 @@ function Channel({ id, client, trim }: { id: DeckId; client: EngineClient; trim:
   useFader(`mid${id}`, bands.mid, 0, 2, (value) => setBand('mid', value))
   useFader(`low${id}`, bands.low, 0, 2, (value) => setBand('low', value))
   useFader(`filter${id}`, filter, -1, 1, sweep)
-  const gain = (volume / 100) * boost * 10 ** (trim / 20)
+  const gain = boost * 10 ** (trim / 20)
   useEffect(() => void client.send({ type: 'gain', deck: id, value: gain }), [client, id, gain])
+  useEffect(() => void client.send({ type: 'volume', deck: id, value: volume / 100 }), [client, id, volume])
 
   return (
     <div className="channel" data-deck={id}>
@@ -131,6 +149,9 @@ function Channel({ id, client, trim }: { id: DeckId; client: EngineClient; trim:
           onChange={(value: number) => setVolume(value)}
         />
         <output>{Math.round(volume)}%</output>
+        <button type="button" className="chip" aria-label={`Fone ${id}`} aria-pressed={cued} onClick={onPhones ?? toggleCue}>
+          Fone
+        </button>
       </div>
       <Meter client={client} read={(state) => state[id].level} name={`Nível ${id}`} />
     </div>

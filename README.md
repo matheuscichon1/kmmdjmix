@@ -3,8 +3,8 @@
 Ambiente web para mixar, criar sets e ajustar tracks para shows.
 
 **Hoje:** biblioteca com BPM e tom, dois decks com cues, loops e efeitos, mixer,
-gravação, montagem e exportação de sets, edição de tracks, envio para o rekordbox
-e controladoras MIDI com modo aprender. O que cada etapa entrega está em `docs/superpowers/`.
+gravação, montagem e exportação de sets, edição de tracks, envio para o rekordbox,
+controladoras MIDI com modo aprender, saída de fone e programa instalado. O que cada etapa entrega está em `docs/superpowers/`.
 
 As músicas são abertas no seu navegador e não saem do computador.
 
@@ -21,6 +21,20 @@ npm run dev
 
 Abra o endereço que aparecer no terminal, normalmente http://localhost:5173.
 
+## Programa instalado
+
+Funciona sem internet e em janela própria. Na primeira vez, `npm install` em `web` e em `desktop`.
+
+```sh
+cd desktop
+npm start                   # abre o programa
+npm run pack:win            # no Windows: instalador e ZIP em desktop/dist
+npm run pack:mac            # no Mac: DMG e ZIP
+npm run pack:win -- zip     # de outro sistema: só o ZIP para Windows
+```
+
+O programa não tem assinatura digital, então o Windows e o macOS avisam na primeira abertura.
+
 ## Testar
 
 ```sh
@@ -30,6 +44,7 @@ npm test                    # funções da página
 npx playwright install chromium   # só na primeira vez
 npm run e2e                 # página inteira, no navegador
 npm run e2e:soak            # dois decks tocando por 10 minutos
+cd ../desktop && npm test   # programa instalado, sem internet
 ```
 
 ## Organização
@@ -37,3 +52,4 @@ npm run e2e:soak            # dois decks tocando por 10 minutos
 - `crates/engine`: motor de áudio em Rust, sem nada de navegador
 - `crates/engine-wasm`: liga o motor ao navegador
 - `web`: a página
+- `desktop`: o programa instalado, que mostra a mesma página
