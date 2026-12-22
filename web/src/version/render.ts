@@ -12,14 +12,12 @@ export type Order = {
 }
 
 const BLOCK = 128
-/** Leaves the engine's limiter nothing to do. */
-const HEADROOM = 0.5
 /** -1 dB. Raising the volume never goes beyond it. */
 const HIGHEST = 10 ** (-1 / 20)
 const TOP = 2 ** 23 - 1
 const FRAMES_PER_BLOB = 480_000
 
-/** Changes speed and key. */
+/** Changes speed and key. That raises some peaks, which the engine's limiter holds, as on the decks. */
 export function stretch(
   samples: Float32Array,
   { module, sampleRate, version, tempo }: Omit<Order, 'samples'>,
@@ -33,7 +31,7 @@ export function stretch(
   core.command({ type: 'semitones', deck: 'A', value: version.semitones })
   const seconds = lengthOf(version.pieces)
   core.conduct({
-    deck: 'A', id: 0, gain: HEADROOM, entry: 0, exit: seconds, mixSeconds: 0, barSeconds: 0,
+    deck: 'A', id: 0, gain: 1, entry: 0, exit: seconds, mixSeconds: 0, barSeconds: 0,
     tempo, glideFrom: 0, glideTo: 0, finalTempo: tempo, mix: 'end',
   })
   core.startSet(0)
@@ -51,7 +49,6 @@ export function stretch(
     told = at
     onProgress(at / result.length)
   }
-  for (let i = 0; i < at && i < result.length; i++) result[i] /= HEADROOM
   return result
 }
 

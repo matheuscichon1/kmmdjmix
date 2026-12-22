@@ -38,6 +38,19 @@ test('a version at another speed keeps every beat in place', () => {
   times.forEach((time, i) => expect(Math.abs(time - about.firstBeat! - (i * 60) / 126)).toBeLessThan(0.012))
 }, 30_000)
 
+test('changing the speed of a loud track never distorts', () => {
+  // Mastered as loud as it goes: the peaks of its waves are cut flat.
+  const loud = new Float32Array(6 * RATE * 2)
+  for (let i = 0; i < loud.length; i++) {
+    const t = Math.floor(i / 2) / RATE
+    const wave = [55, 220, 331, 1270, 3400].reduce((sum, hz, n) => sum + Math.sin(2 * Math.PI * hz * t + n), 0)
+    loud[i] = Math.max(-0.95, Math.min(0.95, wave * 0.6))
+  }
+  const version = newVersion({ id: 'a', seconds: 6 } as Track)
+  const sound = stretch(loud, { module, sampleRate: RATE, version, tempo: 1.08 }, () => {})
+  expect(sound.reduce((peak, sample) => Math.max(peak, Math.abs(sample)), 0)).toBeLessThanOrEqual(1)
+}, 30_000)
+
 test('raising the volume stops before it distorts', async () => {
   const peakOf = async (samples: Float32Array, gain: number) => {
     const view = new DataView(await toWav(samples, RATE, gain).arrayBuffer())
