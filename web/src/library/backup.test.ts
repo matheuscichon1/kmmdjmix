@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest'
 import { needsBackup, readBackup, writeBackup } from './backup'
+import { newItem, newSet } from '../set/types'
 import { DEFAULT_SETTINGS } from './types'
 
 const track = {
@@ -8,13 +9,20 @@ const track = {
   bpmChecked: true, keyChecked: false, lufs: null, peak: null, energy: 4, tags: ['praia'], addedAt: 0,
 }
 
+const set = { ...newSet('Sábado'), items: [newItem('a')] }
+
 test('a backup comes back as it was', () => {
-  const backup = { tracks: [track], shows: [], settings: DEFAULT_SETTINGS }
+  const backup = { tracks: [track], shows: [], sets: [set], settings: DEFAULT_SETTINGS }
   expect(readBackup(writeBackup(backup))).toEqual(backup)
 })
 
+test('reads backups from before there were sets', () => {
+  const { sets: _, ...old } = JSON.parse(writeBackup({ tracks: [track], shows: [], sets: [set], settings: DEFAULT_SETTINGS }))
+  expect(readBackup(JSON.stringify(old))?.sets).toEqual([])
+})
+
 test('refuses anything else', () => {
-  const good = JSON.parse(writeBackup({ tracks: [track], shows: [], settings: DEFAULT_SETTINGS }))
+  const good = JSON.parse(writeBackup({ tracks: [track], shows: [], sets: [set], settings: DEFAULT_SETTINGS }))
   for (const bad of [
     'x', 'null', '{}',
     JSON.stringify({ ...good, app: 'outro' }),
@@ -22,6 +30,7 @@ test('refuses anything else', () => {
     JSON.stringify({ ...good, tracks: [{ id: 'a' }] }),
     JSON.stringify({ ...good, tracks: [{ ...track, bpm: 'rápido' }] }),
     JSON.stringify({ ...good, tracks: [{ ...track, key: 'Am' }] }),
+    JSON.stringify({ ...good, sets: [{ ...set, items: [{ ...set.items[0], mix: { kind: 'x', bars: 8 } }] }] }),
   ])
     expect(readBackup(bad)).toBeNull()
 })

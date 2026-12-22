@@ -5,6 +5,7 @@ import { readBackup, writeBackup } from './backup'
 import { foldBpm } from './camelot'
 import { fingerprint } from './fingerprint'
 import { readInfo } from './info'
+import type { DjSet } from '../set/types'
 import type { Store } from './store'
 import { DEFAULT_SETTINGS } from './types'
 import type { Folder, Place, Settings, Show, Track } from './types'
@@ -23,6 +24,7 @@ export type LibraryState = {
   here: ReadonlySet<string>
   folders: { id: string; name: string; status: FolderStatus }[]
   shows: Show[]
+  sets: DjSet[]
   settings: Settings
   /** Tracks still to be read. */
   waiting: number
@@ -44,7 +46,7 @@ const newId = () => crypto.randomUUID()
 
 export class Library {
   private state: LibraryState = {
-    tracks: [], here: new Set(), folders: [], shows: [], settings: DEFAULT_SETTINGS, waiting: 0,
+    tracks: [], here: new Set(), folders: [], shows: [], sets: [], settings: DEFAULT_SETTINGS, waiting: 0,
     isResting: false, isTemporary: false, saveFailed: false,
   }
   private readonly tracks = new Map<string, Track>()
@@ -60,12 +62,13 @@ export class Library {
 
   static async open(store: Store) {
     const library = new Library(store)
-    const [tracks, folders, shows, settings] = await Promise.all([
-      store.all('tracks'), store.all('folders'), store.all('shows'), store.settings(),
+    const [tracks, folders, shows, sets, settings] = await Promise.all([
+      store.all('tracks'), store.all('folders'), store.all('shows'), store.all('sets'),
+      store.settings(),
     ])
     for (const track of tracks) library.tracks.set(track.id, track)
     for (const folder of folders) library.folders.set(folder.id, folder)
-    library.state = { ...library.state, shows, settings, isTemporary: store.isTemporary }
+    library.state = { ...library.state, shows, sets, settings, isTemporary: store.isTemporary }
     library.updateRest()
     for (const folder of folders) void library.readFolder(folder)
     return library
@@ -231,11 +234,26 @@ export class Library {
     await this.saveShow({ ...show, played })
   }
 
+  async saveSet(set: DjSet) {
+    const others = this.state.sets.filter(({ id }) => id !== set.id)
+    this.state = { ...this.state, sets: [...others, set] }
+    this.publish()
+    await this.keep(this.store.put('sets', [set]))
+    await this.noteChange()
+  }
+
+  async removeSet(id: string) {
+    this.state = { ...this.state, sets: this.state.sets.filter((set) => set.id !== id) }
+    this.publish()
+    await this.keep(this.store.remove('sets', [id]))
+    await this.noteChange()
+  }
+
   async backup(): Promise<Blob> {
     await this.changeSettings({ backedUpAt: Date.now() })
-    const { shows, settings } = this.state
+    const { shows, sets, settings } = this.state
     const tracks = [...this.tracks.values()]
-    return new Blob([writeBackup({ tracks, shows, settings })], { type: 'application/json' })
+    return new Blob([writeBackup({ tracks, shows, sets, settings })], { type: 'application/json' })
   }
 
   /** Adds what the backup has to what is here. False if it is not a backup. */
@@ -248,9 +266,12 @@ export class Library {
     // A show left open on another computer is over here.
     const old = backup.shows.map((show) => ({ ...show, endedAt: show.endedAt ?? show.startedAt }))
     const shows = new Map([...old, ...this.state.shows].map((show) => [show.id, show]))
-    this.state = { ...this.state, shows: [...shows.values()] }
+    // What is here may be newer than the backup, so it stays.
+    const sets = [...new Map([...backup.sets, ...this.state.sets].map((set) => [set.id, set])).values()]
+    this.state = { ...this.state, shows: [...shows.values()], sets }
     this.publish()
     await this.keep(this.store.put('shows', [...shows.values()]))
+    await this.keep(this.store.put('sets', sets))
     const { lowestBpm, evenVolume } = backup.settings
     await this.changeSettings({ lowestBpm, evenVolume })
     void this.readTracks()

@@ -49,7 +49,7 @@ export function SettingsDialog({ state, library, onClose }: Props) {
         <section className="finding" aria-label="Backup">
           <h3>Backup</h3>
           <p className="hint">
-            Guarda BPM, tom, cues, energia, tags e shows. As músicas ficam de fora.{' '}
+            Guarda BPM, tom, cues, energia, tags, sets e shows. As músicas ficam de fora.{' '}
             {settings.backedUpAt === null
               ? 'Você ainda não fez nenhum.'
               : `O último foi em ${day.format(settings.backedUpAt)}.`}

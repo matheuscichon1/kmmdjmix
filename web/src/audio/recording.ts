@@ -1,5 +1,5 @@
 const SAMPLE_RATE = 48_000
-const HEADER_BYTES = 44
+export const HEADER_BYTES = 44
 /** Pieces joined into one blob, which the browser can move out of memory. */
 const PIECES_PER_BLOB = 40
 /** A WAV file cannot be larger than 4 GB, about 6 hours. */
@@ -27,24 +27,30 @@ export class Recording {
   }
 
   toWav() {
-    const bytes = this.samples * 2
-    const header = new DataView(new ArrayBuffer(HEADER_BYTES))
-    const text = (at: number, value: string) =>
-      [...value].forEach((char, i) => header.setUint8(at + i, char.charCodeAt(0)))
-    text(0, 'RIFF')
-    header.setUint32(4, HEADER_BYTES - 8 + bytes, true)
-    text(8, 'WAVEfmt ')
-    header.setUint32(16, 16, true)
-    header.setUint16(20, 1, true)
-    header.setUint16(22, 2, true)
-    header.setUint32(24, SAMPLE_RATE, true)
-    header.setUint32(28, SAMPLE_RATE * 4, true)
-    header.setUint16(32, 4, true)
-    header.setUint16(34, 16, true)
-    text(36, 'data')
-    header.setUint32(40, bytes, true)
+    const header = wavHeader(this.samples * 2, SAMPLE_RATE, 16)
     return new Blob([header, ...this.blobs, ...this.pieces], { type: 'audio/wav' })
   }
+}
+
+/** For stereo sound of `bytes` bytes. */
+export function wavHeader(bytes: number, sampleRate: number, bits: 16 | 24) {
+  const header = new DataView(new ArrayBuffer(HEADER_BYTES))
+  const text = (at: number, value: string) =>
+    [...value].forEach((char, i) => header.setUint8(at + i, char.charCodeAt(0)))
+  const frame = (bits / 8) * 2
+  text(0, 'RIFF')
+  header.setUint32(4, HEADER_BYTES - 8 + bytes, true)
+  text(8, 'WAVEfmt ')
+  header.setUint32(16, 16, true)
+  header.setUint16(20, 1, true)
+  header.setUint16(22, 2, true)
+  header.setUint32(24, sampleRate, true)
+  header.setUint32(28, sampleRate * frame, true)
+  header.setUint16(32, frame, true)
+  header.setUint16(34, bits, true)
+  text(36, 'data')
+  header.setUint32(40, bytes, true)
+  return header
 }
 
 export type Listed = { seconds: number; title: string; artist: string }

@@ -15,6 +15,9 @@ import { needsBackup } from './library/backup'
 import { ALL_KEYS, camelot, keyName } from './library/camelot'
 import { AUDIO } from './library/library'
 import type { Library, LibraryState } from './library/library'
+import { makePlan } from './set/plan'
+import { neighbours, planB } from './set/propose'
+import type { DjSet } from './set/types'
 import { suggest } from './library/suggest'
 import type { Track } from './library/types'
 import { SettingsDialog } from './SettingsDialog'
@@ -23,7 +26,7 @@ import { TrackTable } from './TrackTable'
 import type { Column, Sort } from './TrackTable'
 
 type Row = Track & { reason: string }
-type View = 'all' | DeckId
+type View = 'all' | 'set' | DeckId
 type Open = 'check' | 'history' | 'settings'
 type Picker = { showDirectoryPicker(options: { id: string }): Promise<FileSystemDirectoryHandle> }
 
@@ -57,15 +60,35 @@ function sorted(rows: Row[], sort: Sort | undefined) {
     .map(({ row }) => row)
 }
 
+/** The tracks of a set in order, each with what could take its place. */
+function inSetOrder(set: DjSet | undefined, tracks: Track[]): Row[] {
+  if (!set) return []
+  const plan = makePlan(set, new Map(tracks.map((track) => [track.id, track])), true)
+  const used = new Set(set.items.map(({ track }) => track))
+  const seen = new Set<string>()
+  return plan.slots.flatMap(({ track }, i) => {
+    if (seen.has(track.id)) return []
+    seen.add(track.id)
+    const { before, after } = neighbours(plan, i)
+    const others = planB(before, after, tracks, used).map(({ track }) => track.title)
+    const instead = others.length > 0 ? ` · Plano B: ${others.join(', ')}` : ''
+    return [{ ...track, reason: `${i + 1}ª${instead}` }]
+  })
+}
+
 type Props = {
   library: Library
   state: LibraryState
   onDecks: Record<DeckId, string | undefined>
   sounding: Record<DeckId, Sounding>
   onLoad: (deck: DeckId, track: Track) => void
+  /** The set to follow while playing live. */
+  set: DjSet | undefined
+  /** Given while a set is being made. */
+  onAdd: ((track: Track) => void) | undefined
 }
 
-export function TrackList({ library, state, onDecks, sounding, onLoad }: Props) {
+export function TrackList({ library, state, onDecks, sounding, onLoad, set, onAdd }: Props) {
   const { tracks, here, folders, settings, waiting } = state
   const [search, setSearch] = useState('')
   const [view, setView] = useState<View>('all')
@@ -83,13 +106,14 @@ export function TrackList({ library, state, onDecks, sounding, onLoad }: Props) 
     const matches = (track: Track) =>
       plain([track.title, track.artist, ...track.tags].join(' ')).includes(wanted)
     if (view === 'all') return tracks.filter(matches).map((track) => ({ ...track, reason: '' }))
+    if (view === 'set') return inSetOrder(set, tracks).filter(matches)
     const now = tracks.find(({ id }) => id === onDecks[view])
     const { bpm, key } = sounding[view]
     if (!now || bpm === null) return []
     return suggest({ id: now.id, bpm, key, energy: now.energy }, tracks)
       .filter(({ track }) => matches(track))
       .map(({ track, reason }) => ({ ...track, reason }))
-  }, [tracks, search, view, onDecks, sounding])
+  }, [tracks, search, view, onDecks, sounding, set])
 
   const ordered = useMemo(() => sorted(rows, sort), [rows, sort])
 
@@ -127,7 +151,23 @@ export function TrackList({ library, state, onDecks, sounding, onLoad }: Props) 
   }
 
   const columns: Column<Row>[] = [
-    {
+    onAdd
+      ? {
+          key: 'add',
+          width: '92px',
+          header: 'Pôr no set',
+          render: (track) => (
+            <Button
+              size="sm"
+              label={`Pôr ${track.title} no set`}
+              isDisabled={!(track.seconds > 0)}
+              onClick={() => onAdd(track)}
+            >
+              +
+            </Button>
+          ),
+        }
+      : {
       key: 'load',
       width: '92px',
       header: 'Carregar',
@@ -210,8 +250,8 @@ export function TrackList({ library, state, onDecks, sounding, onLoad }: Props) 
         }
       : {
           key: 'reason',
-          header: 'Por que combina',
-          width: '26%',
+          header: view === 'set' ? 'Ordem e plano B' : 'Por que combina',
+          width: view === 'set' ? '34%' : '26%',
           render: ({ reason }) => <span title={reason}>{reason}</span>,
         },
     {
@@ -237,6 +277,7 @@ export function TrackList({ library, state, onDecks, sounding, onLoad }: Props) 
     if (tracks.length === 0)
       return ['Nenhuma música ainda', 'Abra uma pasta ou um pendrive, ou arraste músicas para cá.']
     if (view === 'all') return ['Nenhuma música com essa busca']
+    if (view === 'set') return ['O set está vazio', 'Monte um na tela Set.']
     if (sounding[view].bpm === null)
       return [`O deck ${view} ainda não tem BPM`, 'Carregue uma música nele para ver o que combina.']
     return ['Nada combina por enquanto', 'Tente mudar a velocidade do deck ou ver todas.']
@@ -276,6 +317,7 @@ export function TrackList({ library, state, onDecks, sounding, onLoad }: Props) 
           <SegmentedControlItem value="all" label="Todas" />
           <SegmentedControlItem value="A" label="Combinam com A" />
           <SegmentedControlItem value="B" label="Combinam com B" />
+          <SegmentedControlItem value="set" label="Do set" />
         </SegmentedControl>
         <Button label="Abrir pasta ou pendrive" onClick={() => void addFolder()} />
         <Button label="Adicionar músicas" onClick={() => input.current?.click()} />

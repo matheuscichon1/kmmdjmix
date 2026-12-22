@@ -14,6 +14,9 @@ import { BrowserStore, temporaryStore } from './library/store'
 import { Mixer } from './Mixer'
 import { Recorder } from './Recorder'
 import { ShortcutsDialog } from './ShortcutsDialog'
+import { SetView } from './set/SetView'
+import type { SetHandle } from './set/SetView'
+import type { DjSet } from './set/types'
 import { TrackList } from './TrackList'
 import { deckThemes } from './theme'
 import { useLibrary } from './useLibrary'
@@ -110,6 +113,9 @@ function AudioFailures({ client }: { client: EngineClient }) {
   return <p>Falhas de áudio: {count}</p>
 }
 
+const newest = (sets: DjSet[]) =>
+  sets.reduce<DjSet | undefined>((a, b) => (a && a.createdAt >= b.createdAt ? a : b), undefined)
+
 const NOTHING: Sounding = { bpm: null, key: null }
 
 function Desk({ client, library }: { client: EngineClient; library: Library }) {
@@ -129,8 +135,22 @@ function Desk({ client, library }: { client: EngineClient; library: Library }) {
   useShowLog(client, library, onDecks)
   const stage = useStage()
   const [helping, setHelping] = useState(false)
+  const [screen, setScreen] = useState<'mix' | 'set'>('mix')
+  const isSet = screen === 'set' && !stage.on
+  const [setId, setSetId] = useState<string>()
+  const currentSet = state.sets.find(({ id }) => id === setId) ?? newest(state.sets)
+  const setView = useRef<SetHandle>(null)
+  const deckPlaying = useRef(false)
+  const previewing = useRef(false)
+  const notePreview = useCallback((playing: boolean) => {
+    previewing.current = playing
+  }, [])
   useShortcuts(
-    useCallback((id: DeckId, action: DeckAction) => decks.current[id]?.act(action), []),
+    useCallback(
+      // Keys should not move decks that are out of sight.
+      (id: DeckId, action: DeckAction) => void (isSet || decks.current[id]?.act(action)),
+      [isSet],
+    ),
   )
 
   useEffect(() => {
@@ -140,7 +160,11 @@ function Desk({ client, library }: { client: EngineClient; library: Library }) {
   }, [library])
 
   useEffect(
-    () => client.onState(({ A, B }) => library.setPlaying(A.playing || B.playing)),
+    () =>
+      client.onState(({ A, B }) => {
+        deckPlaying.current = A.playing || B.playing
+        library.setPlaying(deckPlaying.current || previewing.current)
+      }),
     [client, library],
   )
 
@@ -176,6 +200,16 @@ function Desk({ client, library }: { client: EngineClient; library: Library }) {
     <main className={`desk${stage.on ? ' on-stage' : ''}`}>
       <header className="top">
         <h1>kmmdjmix</h1>
+        {!stage.on && (
+          <nav className="screens" aria-label="Telas">
+            <button type="button" aria-pressed={!isSet} onClick={() => setScreen('mix')}>
+              Mixar
+            </button>
+            <button type="button" aria-pressed={isSet} onClick={() => setScreen('set')}>
+              Set
+            </button>
+          </nav>
+        )}
         <div className="top-actions">
           <AudioFailures client={client} />
           <Recorder client={client} trackOn={trackOn} />
@@ -190,12 +224,26 @@ function Desk({ client, library }: { client: EngineClient; library: Library }) {
           />
         </div>
       </header>
-      <div className="decks">
+      {/* Kept alive while out of sight: a deck may be playing. */}
+      <div className="decks" hidden={isSet}>
         {deck('A')}
         <Mixer client={client} trims={{ A: trim('A'), B: trim('B') }} />
         {deck('B')}
       </div>
+      {isSet && (
+        <SetView
+          ref={setView}
+          library={library}
+          state={state}
+          current={currentSet}
+          onCurrent={setSetId}
+          isDeckPlaying={() => deckPlaying.current}
+          onPreview={notePreview}
+        />
+      )}
       <TrackList
+        set={currentSet}
+        onAdd={isSet ? (track) => setView.current?.add(track) : undefined}
         library={library}
         state={state}
         onDecks={onDecks}

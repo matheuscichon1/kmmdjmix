@@ -132,7 +132,7 @@ export function MovingWaveform(props: MovingProps) {
       frame = requestAnimationFrame(draw)
       const { id, wave, grid, cues, scrubbing } = latest.current
       const state = deck.current
-      if (!state) return
+      if (!state || element.clientWidth === 0) return // out of sight
       // The engine reports 30 times a second; glide between its reports.
       const elapsed = (now - last) / 1000
       last = now
@@ -206,6 +206,7 @@ export function OverviewWaveform({ id, wave, cues, loop }: { id: DeckId; wave: W
   useEffect(() => {
     const element = canvas.current!
     const draw = () => {
+      if (element.clientWidth === 0) return // drawn when it comes back into sight
       const area = prepare(element)
       const seconds = wave.peaks.length / POINTS_PER_SECOND
       drawWave(area, id, wave, 0, seconds)

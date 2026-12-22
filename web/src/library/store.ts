@@ -1,8 +1,9 @@
 import { DEFAULT_SETTINGS } from './types'
+import type { DjSet } from '../set/types'
 import type { Folder, Settings, Show, Track } from './types'
 
-const VERSION = 1
-export type Stores = { tracks: Track; folders: Folder; shows: Show }
+const VERSION = 2
+export type Stores = { tracks: Track; folders: Folder; shows: Show; sets: DjSet }
 
 const done = <T>(request: IDBRequest<T>) =>
   new Promise<T>((resolve, reject) => {
@@ -37,10 +38,13 @@ export class BrowserStore implements Store {
 
   static async open(name = 'kmmdjmix') {
     const request = indexedDB.open(name, VERSION)
-    request.onupgradeneeded = () => {
+    request.onupgradeneeded = ({ oldVersion }) => {
       const db = request.result
-      for (const store of ['tracks', 'folders', 'shows']) db.createObjectStore(store, { keyPath: 'id' })
-      db.createObjectStore('settings')
+      if (oldVersion < 1) {
+        for (const store of ['tracks', 'folders', 'shows']) db.createObjectStore(store, { keyPath: 'id' })
+        db.createObjectStore('settings')
+      }
+      if (oldVersion < 2) db.createObjectStore('sets', { keyPath: 'id' })
     }
     return new BrowserStore(await done(request))
   }
