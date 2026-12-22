@@ -22,6 +22,7 @@ export type DeckState = {
 export type EngineState = Record<DeckId, DeckState> & {
   /** Loudest sample of the mix. Above 1 the limiter is working. */
   master: number
+  set: SetState
 }
 
 export const BANDS = ['low', 'mid', 'high'] as const
@@ -45,6 +46,39 @@ export type Command =
   | { type: 'fx'; deck: DeckId; fx: Fx; beats: number }
   | { type: 'fxAmount'; deck: DeckId; value: number }
   | { type: 'crossfader'; value: number }
+
+/** By the numbers `engine_conduct` understands. `end` has nothing after it. */
+export const MIX_KINDS = ['cut', 'fade', 'bass', 'filter', 'end'] as const
+export type MixKind = (typeof MIX_KINDS)[number]
+
+/** One track's place in a set. Positions and lengths are in seconds of this track. */
+export type Part = {
+  deck: DeckId
+  id: number
+  gain: number
+  entry: number
+  /** Until `glideFrom`. Then it moves evenly to `finalTempo` at `glideTo`. */
+  tempo: number
+  glideFrom: number
+  glideTo: number
+  finalTempo: number
+  /** Where the next track starts, `mixSeconds` before this one is gone. */
+  exit: number
+  mixSeconds: number
+  /** 0 when the track has no grid. */
+  barSeconds: number
+  mix: MixKind
+}
+
+export const SET_PHASES = ['off', 'starting', 'playing', 'finished'] as const
+export type SetState = {
+  phase: (typeof SET_PHASES)[number]
+  /** The id of the part that leads, until the mix out of it is over. */
+  part: number
+  /** Seconds, in the track of that part. */
+  position: number
+  isMixing: boolean
+}
 
 /** Indexed by the return value of `engine_command`. */
 export const RESULTS = ['ok', 'noGrid', 'outOfRange'] as const
@@ -83,6 +117,9 @@ export type Request =
   | { type: 'pushSamples'; deck: DeckId; samples: Float32Array }
   | { type: 'finishTrack'; deck: DeckId }
   | { type: 'record'; on: boolean }
+  | { type: 'conduct'; part: Part }
+  | { type: 'startSet'; position: number }
+  | { type: 'stopSet' }
 
 export type ToWorklet = { id: number; request: Request }
 export type FromWorklet =

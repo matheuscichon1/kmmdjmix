@@ -322,6 +322,11 @@ impl Deck {
         (frame / self.sample_rate).clamp(0.0, self.duration())
     }
 
+    /// Whether play would be heard at once.
+    pub(crate) fn is_ready(&self) -> bool {
+        !self.loaded || self.session.output_ready() >= READY_FRAMES
+    }
+
     pub fn duration(&self) -> f64 {
         self.frames() as f64 / self.sample_rate
     }

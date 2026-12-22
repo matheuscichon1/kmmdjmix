@@ -2,6 +2,7 @@ use crate::channel::{Band, Channel};
 use crate::deck::{Deck, Grid, RenderMode, MAX_TEMPO, MIN_TEMPO};
 use crate::fx::{Fx, MAX_BEATS, MIN_BEATS};
 use crate::limiter::Limiter;
+use crate::set::Conductor;
 use std::f32::consts::FRAC_PI_4;
 
 const RAMP_SECONDS: f32 = 0.005;
@@ -84,6 +85,8 @@ pub struct Engine {
     /// Level applied to each deck, gliding towards gain × crossfader.
     levels: [f32; 2],
     level_step: f32,
+    sample_rate: f64,
+    pub(crate) conductor: Conductor,
 }
 
 impl Engine {
@@ -97,6 +100,8 @@ impl Engine {
             crossfader: 0.0,
             levels: [0.0; 2],
             level_step: 1.0 / (sample_rate as f32 * RAMP_SECONDS),
+            sample_rate: sample_rate as f64,
+            conductor: Conductor::default(),
         };
         engine.levels = engine.target_levels();
         engine
@@ -134,7 +139,7 @@ impl Engine {
             }
             Command::Sync(id) => return self.sync(id),
             Command::SetGain(id, gain) if gain.is_finite() => {
-                self.gains[id as usize] = gain.clamp(0.0, MAX_GAIN);
+                self.set_gain(id, gain);
             }
             Command::SetCrossfader(x) if x.is_finite() => self.crossfader = x.clamp(-1.0, 1.0),
             Command::SetEq(id, band, gain) if gain.is_finite() => {
@@ -202,9 +207,13 @@ impl Engine {
 
     /// Writes interleaved stereo within -1 to 1, 2 ms after it was mixed.
     pub fn render(&mut self, out: &mut [f32]) {
-        let targets = self.target_levels();
         let mut deck_audio = [0.0; BLOCK * 2];
-        for block in out.chunks_mut(BLOCK * 2) {
+        let mut rest = out;
+        while !rest.is_empty() {
+            let frames = self.run_set((rest.len() / 2).min(BLOCK));
+            let (block, after) = rest.split_at_mut(frames * 2);
+            rest = after;
+            let targets = self.target_levels();
             block.fill(0.0);
             for (i, target) in targets.into_iter().enumerate() {
                 let audio = &mut deck_audio[..block.len()];
@@ -237,8 +246,29 @@ impl Engine {
         std::mem::take(&mut self.meters)
     }
 
-    /// Equal-power crossfade: both decks sit 3 dB down in the middle.
+    pub(crate) fn sample_rate(&self) -> f64 {
+        self.sample_rate
+    }
+
+    pub(crate) fn set_gain(&mut self, id: DeckId, gain: f32) {
+        self.gains[id as usize] = gain.clamp(0.0, MAX_GAIN);
+    }
+
+    pub(crate) fn set_band(&mut self, id: DeckId, band: Band, gain: f32) {
+        self.channels[id as usize].set_band(band, gain);
+    }
+
+    pub(crate) fn set_filter(&mut self, id: DeckId, cut: f32) {
+        self.channels[id as usize].set_filter(cut);
+    }
+
+    /// Equal-power crossfade: both decks sit 3 dB down in the middle. A set does
+    /// its own fading instead.
     fn target_levels(&self) -> [f32; 2] {
+        if self.conductor.is_on() {
+            let levels = self.conductor.levels;
+            return [self.gains[0] * levels[0], self.gains[1] * levels[1]];
+        }
         let angle = (self.crossfader + 1.0) * FRAC_PI_4;
         [self.gains[0] * angle.cos(), self.gains[1] * angle.sin()]
     }

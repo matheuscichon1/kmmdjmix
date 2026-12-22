@@ -9,6 +9,7 @@ import type {
   DeckId,
   EngineState,
   FromWorklet,
+  Part,
   Request,
   ToWorklet,
 } from './protocol'
@@ -98,6 +99,20 @@ export class EngineClient {
   send(command: Command): Promise<CommandResult> {
     if (command.type === 'play') void this.context.resume()
     return this.request({ type: 'command', command })
+  }
+
+  /** Hands over the next track of a set. It must be on its deck already. */
+  async conduct(part: Part) {
+    await this.request({ type: 'conduct', part })
+  }
+
+  async startSet(position: number) {
+    void this.context.resume()
+    await this.request({ type: 'startSet', position })
+  }
+
+  async stopSet() {
+    await this.request({ type: 'stopSet' })
   }
 
   /** Passes on the mix, as interleaved stereo, until `stopRecording`. */

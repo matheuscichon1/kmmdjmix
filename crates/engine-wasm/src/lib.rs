@@ -5,7 +5,10 @@
 //! Every pointer argument must be the one returned by `engine_new`.
 #![allow(clippy::missing_safety_doc)]
 
-use kmm_engine::{Band, Command, CommandError, Deck, DeckId, Engine, Fx, Grid, RenderMode};
+use kmm_engine::{
+    Band, Command, CommandError, Deck, DeckId, Engine, Fx, Grid, MixKind, Part, RenderMode,
+    SetPhase,
+};
 
 /// Samples (not frames) the shared buffer holds.
 const BUFFER_LEN: usize = 96_000;
@@ -17,6 +20,7 @@ pub struct Handle {
     buffer: Vec<f32>,
     state: [f64; STATE_LEN],
     meters: [f64; 3],
+    set: [f64; 4],
 }
 
 impl Handle {
@@ -40,6 +44,7 @@ pub extern "C" fn engine_new(sample_rate: u32) -> *mut Handle {
         buffer: vec![0.0; BUFFER_LEN],
         state: [0.0; STATE_LEN],
         meters: [0.0; 3],
+        set: [0.0; 4],
     }))
 }
 
@@ -155,4 +160,70 @@ pub unsafe extern "C" fn engine_meters(handle: *mut Handle) -> *const f64 {
     let meters = handle.engine.take_meters();
     handle.meters = [meters.decks[0], meters.decks[1], meters.master].map(f64::from);
     handle.meters.as_ptr()
+}
+
+/// Hands over one track of the set. See `Part` in the engine.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn engine_conduct(
+    handle: *mut Handle,
+    deck: u32,
+    id: u32,
+    mix: u32,
+    gain: f64,
+    entry: f64,
+    exit: f64,
+    mix_seconds: f64,
+    bar_seconds: f64,
+    tempo: f64,
+    glide_from: f64,
+    glide_to: f64,
+    final_tempo: f64,
+) {
+    (*handle).engine.conduct(Part {
+        deck: deck_id(deck),
+        id,
+        entry,
+        tempo,
+        glide_from,
+        glide_to,
+        final_tempo,
+        gain: gain as f32,
+        exit,
+        mix_seconds,
+        bar_seconds,
+        mix: match mix {
+            0 => MixKind::Cut,
+            1 => MixKind::Fade,
+            2 => MixKind::Bass,
+            3 => MixKind::Filter,
+            _ => MixKind::End,
+        },
+    });
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn engine_start_set(handle: *mut Handle, seconds: f64) {
+    (*handle).engine.start_set(seconds);
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn engine_stop_set(handle: *mut Handle) {
+    (*handle).engine.stop_set();
+}
+
+/// Points to: phase (off, starting, playing, finished), part, position, mixing.
+#[no_mangle]
+pub unsafe extern "C" fn engine_set_state(handle: *mut Handle) -> *const f64 {
+    let handle = &mut *handle;
+    let state = handle.engine.set_state();
+    let phase = match state.phase {
+        SetPhase::Off => 0.0,
+        SetPhase::Starting => 1.0,
+        SetPhase::Playing => 2.0,
+        SetPhase::Finished => 3.0,
+    };
+    let mixing = state.is_mixing as u32 as f64;
+    handle.set = [phase, state.part as f64, state.position, mixing];
+    handle.set.as_ptr()
 }
