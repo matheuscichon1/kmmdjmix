@@ -1,4 +1,6 @@
 import { decodeFile } from './decode'
+import { WaveformBuilder } from './waveform'
+import type { Waveform } from './waveform'
 import workletUrl from './engine.worklet.ts?worker&url'
 import { PROCESSOR_NAME } from './protocol'
 import type {
@@ -14,6 +16,9 @@ import type {
 const SAMPLE_RATE = 48_000
 /** One second of stereo. Must fit the buffer in `crates/engine-wasm`. */
 const CHUNK_SAMPLES = SAMPLE_RATE * 2
+
+// Newer than TypeScript's own types.
+type ContextWithStats = AudioContext & { playbackStats?: { underrunEvents: number } }
 
 /** The page's side of the audio engine. */
 export class EngineClient {
@@ -54,24 +59,29 @@ export class EngineClient {
 
   /**
    * Replaces the deck's track. Rejects with `DecodeError`, keeping the current
-   * track. A newer load of the same deck silently wins over an older one.
+   * track. Resolves to the track's waveform, or to nothing when a newer load of
+   * the same deck took its place before this one reached the deck.
    */
-  async load(deck: DeckId, file: File): Promise<void> {
+  async load(deck: DeckId, file: File): Promise<Waveform | undefined> {
     void this.context.resume()
     const turn = ++this.loads[deck]
     const samples = await decodeFile(this.context, file)
     const send = async () => {
-      if (turn !== this.loads[deck]) return
+      if (turn !== this.loads[deck]) return undefined
       await this.request({ type: 'beginTrack', deck, frames: samples.length / 2 })
+      const builder = new WaveformBuilder(samples.length / 2)
       // One chunk at a time, so copying never delays an audio block.
       for (let at = 0; at < samples.length; at += CHUNK_SAMPLES) {
         const chunk = samples.slice(at, at + CHUNK_SAMPLES)
+        builder.push(chunk)
         await this.request({ type: 'pushSamples', deck, samples: chunk }, [chunk.buffer])
       }
       await this.request({ type: 'finishTrack', deck })
+      return builder.waveform
     }
-    this.transfer = this.transfer.then(send)
-    await this.transfer
+    const sent = this.transfer.then(send)
+    this.transfer = sent
+    return sent
   }
 
   send(command: Command): Promise<CommandResult> {
@@ -83,6 +93,19 @@ export class EngineClient {
   onState(listener: (state: EngineState) => void): () => void {
     this.listeners.add(listener)
     return () => this.listeners.delete(listener)
+  }
+
+  /**
+   * Times the audio went silent because the computer fell behind. The engine
+   * cannot see this itself: only the browser knows that a deadline was missed.
+   */
+  audioFailures(): number {
+    return (this.context as ContextWithStats).playbackStats?.underrunEvents ?? 0
+  }
+
+  /** Called if the audio engine stops for good. */
+  onCrash(listener: () => void) {
+    this.node.onprocessorerror = listener
   }
 
   private request(request: Request, transfer: Transferable[] = []): Promise<CommandResult> {

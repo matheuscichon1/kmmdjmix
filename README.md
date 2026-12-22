@@ -2,8 +2,8 @@
 
 Ambiente web para mixar, criar sets e ajustar tracks para shows.
 
-**Hoje:** página de teste com dois decks, sincronização e mudança de velocidade
-sem alterar o tom. As próximas etapas estão em `docs/superpowers/`.
+**Hoje:** dois decks com forma de onda, sincronização, mudança de velocidade sem
+alterar o tom e uma lista de músicas que dura enquanto a página está aberta. As próximas etapas estão em `docs/superpowers/`.
 
 As músicas são abertas no seu navegador e não saem do computador.
 

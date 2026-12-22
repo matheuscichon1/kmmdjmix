@@ -13,6 +13,9 @@
     "e2e:soak": "npm run build:wasm && playwright test --grep @soak"
   },
   "dependencies": {
+    "@astryxdesign/core": "^0.7.32",
+    "@fontsource-variable/archivo": "^5.3.1",
+    "@stylexjs/stylex": "^0.19.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

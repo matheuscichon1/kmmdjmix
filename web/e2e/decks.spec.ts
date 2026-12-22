@@ -7,25 +7,26 @@ const deck = (page: Page, id: 'A' | 'B') => page.getByRole('region', { name: `De
 
 async function choose(page: Page, id: 'A' | 'B', name: string, options: WavOptions) {
   const file = { name, mimeType: 'audio/wav', buffer: Buffer.from(makeWav(options)) }
-  await deck(page, id).getByLabel('Escolher música').setInputFiles(file)
+  await deck(page, id).locator('input[type=file]').setInputFiles(file)
   await expect(deck(page, id).getByText(name)).toBeVisible()
 }
 
 const position = async (page: Page, id: 'A' | 'B') =>
-  Number(await deck(page, id).getByLabel('Posição').inputValue())
+  Number(await deck(page, id).getByRole('slider', { name: 'Posição' }).getAttribute('aria-valuenow'))
 
 test.beforeEach(({ page }) => page.goto('/'))
 
 test('loads, plays and changes speed', async ({ page }) => {
   await choose(page, 'A', 'faixa.wav', { seconds: 60 })
-  await deck(page, 'A').getByLabel('Velocidade').fill('8')
+  await deck(page, 'A').getByRole('slider', { name: 'Velocidade' }).press('End')
   await expect(deck(page, 'A').getByText('+8,0%')).toBeVisible()
   await deck(page, 'A').getByRole('button', { name: 'Tocar' }).click()
   await page.waitForTimeout(500)
   const measure = () =>
     page.evaluate(() => ({
       at: performance.now() / 1000,
-      position: Number(document.querySelector<HTMLInputElement>('[aria-label="Posição"]')!.value),
+      // The text has tenths; three seconds of playing makes that precise enough.
+      position: Number(document.querySelector('.elapsed')!.textContent!.slice(2).replace(',', '.')),
     }))
   const before = await measure()
   await page.waitForTimeout(3000)
@@ -82,7 +83,7 @@ test('changing the BPM after marking the first beat still syncs', async ({ page 
 test('bad file keeps previous track', async ({ page }) => {
   await choose(page, 'A', 'boa.wav', { seconds: 5 })
   await deck(page, 'A')
-    .getByLabel('Escolher música')
+    .locator('input[type=file]')
     .setInputFiles({ name: 'ruim.mp3', mimeType: 'audio/mpeg', buffer: Buffer.from('nada') })
   await expect(
     page.getByText('Não consegui abrir este arquivo. Tente MP3, WAV, FLAC ou M4A.', {
@@ -115,18 +116,23 @@ test('works with keyboard only', async ({ page }) => {
         const element = document.activeElement!
         const deck = element.closest('section')?.getAttribute('aria-label') ?? ''
         const input = element as HTMLInputElement
-        const label = element.getAttribute('aria-label') ?? input.labels?.[0]?.textContent
+        const named = document.getElementById(element.getAttribute('aria-labelledby') ?? '')
+        const label =
+          element.getAttribute('aria-label') ??
+          named?.textContent ??
+          input.labels?.[0]?.textContent
         return `${deck}/${(label ?? element.textContent ?? '').trim()}`
       }),
     )
   }
   const controls = [
     'Escolher música', 'Posição', 'Tocar', 'Sincronizar', 'Velocidade',
-    'Manter tom', 'Semitons', 'BPM', 'Marcar tempo 1 aqui', 'Volume',
+    'Manter tom', 'Semitons', 'BPM', 'Marcar tempo 1 aqui',
   ]
   for (const id of ['A', 'B'])
     for (const control of controls) expect(reached).toContain(`Deck ${id}/${control}`)
-  expect([...reached].some((name) => name.endsWith('/Crossfader'))).toBe(true)
+  for (const control of ['Volume A', 'Volume B', 'Crossfader'])
+    expect(reached).toContain(`Mixer/${control}`)
 
   await deck(page, 'A').getByRole('button', { name: 'Tocar' }).focus()
   await page.keyboard.press('Space')
@@ -145,8 +151,102 @@ test('explains unsupported browsers', async ({ page }) => {
 test('a long track name does not push controls out of the deck', async ({ page }) => {
   await choose(page, 'A', `${'Nome comprido '.repeat(12)}.wav`, { seconds: 2 })
   const panel = (await deck(page, 'A').boundingBox())!
-  for (const label of ['Posição', 'Velocidade', 'Volume', 'Escolher música']) {
-    const control = (await deck(page, 'A').getByLabel(label).boundingBox())!
-    expect(control.x + control.width).toBeLessThanOrEqual(panel.x + panel.width)
+  for (const control of [
+    deck(page, 'A').getByRole('slider', { name: 'Posição' }),
+    deck(page, 'A').getByRole('slider', { name: 'Velocidade' }),
+    deck(page, 'A').getByRole('button', { name: 'Escolher música' }),
+  ]) {
+    const box = (await control.boundingBox())!
+    expect(box.x + box.width).toBeLessThanOrEqual(panel.x + panel.width)
   }
+})
+
+test('a bad file chosen during a good load leaves the right name', async ({ page }) => {
+  await choose(page, 'A', 'velha.wav', { seconds: 2 })
+  const input = deck(page, 'A').locator('input[type=file]')
+  const good = Buffer.from(makeWav({ seconds: 250, sampleRate: 48000, channels: 1 }))
+  await input.setInputFiles({ name: 'nova.wav', mimeType: 'audio/wav', buffer: good })
+  // The deck is empty while the new track is on its way.
+  await expect(deck(page, 'A').getByRole('button', { name: 'Tocar' })).toBeDisabled()
+  await input.setInputFiles({ name: 'x.mp3', mimeType: 'audio/mpeg', buffer: Buffer.from('x') })
+  await expect(deck(page, 'A').getByText('Não consegui abrir este arquivo.')).toBeVisible()
+  await expect(deck(page, 'A').getByText('nova.wav')).toBeVisible()
+  await expect(deck(page, 'A').getByText('de 4:10,0')).toBeVisible()
+})
+
+test('semitones accept a typed negative number', async ({ page }) => {
+  const field = deck(page, 'A').getByRole('spinbutton', { name: 'Semitons' })
+  await field.fill('-3')
+  await field.press('Enter')
+  await field.blur()
+  await expect(field).toHaveValue('-3')
+})
+
+test('arrow keys on the position move by seconds', async ({ page }) => {
+  await choose(page, 'A', 'a.wav', { seconds: 60 })
+  const slider = deck(page, 'A').getByRole('slider', { name: 'Posição' })
+  await slider.press('ArrowRight')
+  await expect.poll(() => position(page, 'A')).toBeCloseTo(1, 1)
+})
+
+test('syncing stopped decks says the beats are not aligned yet', async ({ page }) => {
+  await twoGrids(page, '124', '128')
+  await deck(page, 'B').getByRole('button', { name: 'Sincronizar' }).click()
+  await expect(page.getByText('sincronize com os dois decks tocando')).toBeVisible()
+})
+
+test('the speed fader reaches a sync beyond 8%', async ({ page }) => {
+  await twoGrids(page, '124', '100')
+  await deck(page, 'B').getByRole('button', { name: 'Sincronizar' }).click()
+  await expect(deck(page, 'B').getByText('+24,0%')).toBeVisible()
+  const slider = deck(page, 'B').getByRole('slider', { name: 'Velocidade' })
+  await expect(slider).toHaveAttribute('aria-valuemax', '50')
+  await deck(page, 'B').getByRole('button', { name: 'Zerar' }).click()
+  await expect(slider).toHaveAttribute('aria-valuemax', '8')
+})
+
+test('fixing the BPM clears the old warning', async ({ page }) => {
+  await twoGrids(page, '60', '170')
+  await deck(page, 'B').getByRole('button', { name: 'Sincronizar' }).click()
+  const warning = page.getByText('Os BPMs são distantes demais para sincronizar.', { exact: true })
+  await expect(warning).toBeVisible()
+  await deck(page, 'B').getByLabel('BPM').fill('62')
+  await expect(warning).toBeHidden()
+})
+
+test('tracks go from the list to a deck', async ({ page }) => {
+  const list = page.getByRole('region', { name: 'Músicas' })
+  const file = (name: string) => ({
+    name,
+    mimeType: 'audio/wav',
+    buffer: Buffer.from(makeWav({ seconds: 2 })),
+  })
+  await list.locator('input[type=file]').setInputFiles([file('Lua.wav'), file('Sol.wav')])
+  await list.getByRole('button', { name: 'Carregar Sol no deck B' }).click()
+  await expect(deck(page, 'B').getByText('Sol.wav')).toBeVisible()
+  await expect(list.getByRole('row', { name: /Sol/ }).locator('strong')).toHaveText('B')
+  await expect(list.getByRole('row', { name: /Lua/ }).locator('strong')).toHaveText('')
+  await list.getByLabel('Buscar música').fill('lua')
+  await expect(list.getByRole('row', { name: /Sol/ })).toHaveCount(0)
+  await expect(list.getByRole('row', { name: /Lua/ })).toBeVisible()
+})
+
+test('a track opened on a deck joins the list once', async ({ page }) => {
+  await choose(page, 'A', 'a.wav', { seconds: 2 })
+  const load = page.getByRole('button', { name: 'Carregar a no deck B' })
+  await load.click()
+  await expect(deck(page, 'B').getByText('a.wav')).toBeVisible()
+  await expect(load).toHaveCount(1)
+})
+
+test('dragging the wave places the track precisely', async ({ page }) => {
+  await choose(page, 'A', 'a.wav', { seconds: 60 })
+  const box = (await deck(page, 'A').locator('.moving').boundingBox())!
+  const y = box.y + box.height / 2
+  await page.mouse.move(box.x + box.width / 2, y)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width / 4, y, { steps: 4 })
+  await page.mouse.up()
+  // A quarter of the eight visible seconds.
+  await expect.poll(() => position(page, 'A')).toBeCloseTo(2, 1)
 })

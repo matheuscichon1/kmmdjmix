@@ -29,15 +29,17 @@ test('loading B does not interrupt A', async ({ page }) => {
     await client.send({ type: 'tempo', deck: 'A', rate: 1.08 })
     await client.send({ type: 'play', deck: 'A' })
     await sleep(1000)
+    const before = client.audioFailures()
     const lag = await clockLag(async () => {
       await client.load('B', long)
       await sleep(1000)
     })
-    return { lag, a: state().A, b: state().B }
+    return { lag, failures: client.audioFailures() - before, a: state().A, b: state().B }
   })
   expect(result.b.duration).toBeCloseTo(300, 1)
   expect(result.a.playing).toBe(true)
   expect(result.a.underruns).toBe(0)
+  expect(result.failures).toBe(0)
   expect(result.lag).toBeLessThan(0.05)
 })
 
@@ -90,4 +92,47 @@ test('refused commands say why', async ({ page }) => {
     return [first, second, await client.send({ type: 'sync', deck: 'B' })]
   })
   expect(answers).toEqual(['noGrid', 'outOfRange', 'ok'])
+})
+
+test('a computer that falls behind is reported', async ({ page }) => {
+  const [before, after] = await page.evaluate(async () => {
+    const { client, wav, sleep } = window.harness
+    await client.load('A', wav({ seconds: 20 }))
+    await client.send({ type: 'play', deck: 'A' })
+    await sleep(1000)
+    const calm = client.audioFailures()
+    // Another node on the same audio thread that hogs it for 60 ms at a time.
+    const source = `registerProcessor('hog', class extends AudioWorkletProcessor {
+      process() {
+        if (currentFrame % 9600 < 128) { const t = Date.now(); while (Date.now() - t < 60); }
+        return true
+      }
+    })`
+    await client.context.audioWorklet.addModule(
+      URL.createObjectURL(new Blob([source], { type: 'text/javascript' })),
+    )
+    new AudioWorkletNode(client.context, 'hog').connect(client.context.destination)
+    await sleep(2000)
+    return [calm, client.audioFailures()]
+  })
+  // Two seconds of a 60 ms stall every 200 ms.
+  expect(after - before).toBeGreaterThan(3)
+})
+
+test('load says whether the track reached the deck', async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const { client, wav, sleep, state } = window.harness
+    const good = client.load('A', wav({ seconds: 200 }))
+    // Fails while the good track is still on its way.
+    while (!state()?.A.duration) await sleep(1)
+    const bad = client.load('A', new File(['x'], 'x.mp3')).catch((error) => error.reason)
+    const loaded = await good
+    const reason = await bad
+    await sleep(200)
+    return { loaded: loaded !== undefined, reason, deck: state().A }
+  })
+  expect(result.reason).toBe('unreadable')
+  expect(result.loaded).toBe(true)
+  expect(result.deck.loaded).toBe(true)
+  expect(result.deck.duration).toBeCloseTo(200, 0)
 })
