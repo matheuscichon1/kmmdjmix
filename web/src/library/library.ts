@@ -6,6 +6,8 @@ import { foldBpm } from './camelot'
 import { fingerprint } from './fingerprint'
 import { readInfo } from './info'
 import type { DjSet } from '../set/types'
+import { describe } from '../version/version'
+import type { Version } from '../version/version'
 import type { Store } from './store'
 import { DEFAULT_SETTINGS } from './types'
 import type { Folder, Place, Settings, Show, Track } from './types'
@@ -39,10 +41,14 @@ export type LibraryState = {
 export type TrackEdit = Partial<
   Pick<Track, 'title' | 'artist' | 'bpm' | 'firstBeat' | 'key' | 'energy' | 'tags' | 'cues' | 'bpmChecked' | 'keyChecked'>
 >
+/** What can play. Only one of them should at a time. */
+export type Player = 'decks' | 'set' | 'version'
 type Opener = () => Promise<File>
 type Permission = { queryPermission(): Promise<PermissionState>; requestPermission(): Promise<PermissionState> }
 
 const newId = () => crypto.randomUUID()
+/** Takes the place of a folder for the versions made here. */
+const VERSIONS = 'versions'
 
 export class Library {
   private state: LibraryState = {
@@ -62,12 +68,13 @@ export class Library {
 
   static async open(store: Store) {
     const library = new Library(store)
-    const [tracks, folders, shows, sets, settings] = await Promise.all([
-      store.all('tracks'), store.all('folders'), store.all('shows'), store.all('sets'),
+    const [tracks, folders, shows, sets, versions, settings] = await Promise.all([
+      store.all('tracks'), store.all('folders'), store.all('shows'), store.all('sets'), store.all('versions'),
       store.settings(),
     ])
     for (const track of tracks) library.tracks.set(track.id, track)
     for (const folder of folders) library.folders.set(folder.id, folder)
+    for (const { id, file } of versions) library.setOpener(VERSIONS, id, async () => file)
     library.state = { ...library.state, shows, sets, settings, isTemporary: store.isTemporary }
     library.updateRest()
     for (const folder of folders) void library.readFolder(folder)
@@ -93,10 +100,13 @@ export class Library {
     return this.readFolder(folder)
   }
 
-  /** Tells the library whether a deck is playing. */
-  setPlaying(playing: boolean) {
-    if (playing === this.playing) return
-    this.playing = playing
+  isPlaying = (what: Player) => this.playing.has(what)
+
+  /** Tells the library whether something plays: the decks, or a preview of a set or of a version. */
+  setPlaying(what: Player, playing: boolean) {
+    if (playing === this.playing.has(what)) return
+    if (playing) this.playing.add(what)
+    else this.playing.delete(what)
     this.updateRest()
   }
 
@@ -105,11 +115,11 @@ export class Library {
     void this.readTracks()
   }
 
-  private playing = false
+  private readonly playing = new Set<Player>()
   private onDecks: string[] = []
 
   private updateRest() {
-    this.state = { ...this.state, isResting: this.playing || this.openShow() !== undefined }
+    this.state = { ...this.state, isResting: this.playing.size > 0 || this.openShow() !== undefined }
     this.publish()
     void this.readTracks()
   }
@@ -196,6 +206,30 @@ export class Library {
     this.tracks.delete(id)
     this.forgetFile(id)
     await this.keep(this.store.remove('tracks', [id]))
+    await this.keep(this.store.remove('versions', [id]))
+  }
+
+  /** Adds a version made from a track, or replaces the one with this id. */
+  async saveVersion(id: string | undefined, title: string, version: Version, sound: Blob) {
+    const source = this.tracks.get(version.source)
+    if (!source) return
+    const { seconds, bpm, firstBeat, key, cues } = describe(version, source)
+    const old = id === undefined ? undefined : this.tracks.get(id)
+    const { artist, steady, energy, tags, addedAt } = old ?? { ...source, addedAt: Date.now() }
+    const track: Track = {
+      id: old?.id ?? newId(), title, artist, seconds, steady, energy, tags, addedAt, version,
+      bpm, firstBeat, key, cues, bpmChecked: bpm !== null, keyChecked: key !== null, keySure: source.keySure,
+      // Making it again does not bring back what the original lacks.
+      kbps: source.kbps, lossless: source.lossless, format: 'WAV',
+      places: [], status: 'new', lufs: null, peak: null,
+    }
+    const file = new File([sound], `${title}.wav`, { type: 'audio/wav' })
+    this.setOpener(VERSIONS, track.id, async () => file)
+    await this.save([track])
+    await this.keep(this.store.put('versions', [{ id: track.id, file }]))
+    this.askToKeep()
+    await this.noteChange()
+    void this.readTracks()
   }
 
   async changeSettings(change: Partial<Settings>) {

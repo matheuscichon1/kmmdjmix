@@ -15,7 +15,7 @@ const LOOP_COLOR = 'rgb(168 230 53 / 0.22)'
 type Loop = { from: number; to: number } | null
 
 /** Shows the loop and the cues over a wave that starts at `from`. */
-function drawMarks(
+export function drawMarks(
   { context, width, height }: ReturnType<typeof prepare>,
   cues: Cues,
   loop: Loop,
@@ -54,7 +54,7 @@ const shades = Object.fromEntries(
 ) as Record<DeckId, string[]>
 
 /** Sizes the canvas to the screen's pixels and clears it. */
-function prepare(canvas: HTMLCanvasElement) {
+export function prepare(canvas: HTMLCanvasElement) {
   const width = Math.round(canvas.clientWidth * devicePixelRatio)
   const height = Math.round(canvas.clientHeight * devicePixelRatio)
   if (canvas.width !== width || canvas.height !== height) {
@@ -66,7 +66,7 @@ function prepare(canvas: HTMLCanvasElement) {
   return { context, width, height }
 }
 
-function drawWave(
+export function drawWave(
   { context, width, height }: ReturnType<typeof prepare>,
   id: DeckId,
   wave: Waveform,

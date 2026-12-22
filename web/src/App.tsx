@@ -141,12 +141,10 @@ function Desk({ client, library }: { client: EngineClient; library: Library }) {
   const currentSet = state.sets.find(({ id }) => id === setId) ?? newest(state.sets)
   const setView = useRef<SetHandle>(null)
   const deckPlaying = useRef(false)
-  const previewing = useRef(false)
-  const notePreview = useCallback((playing: boolean) => {
-    previewing.current = playing
-    // The decks may be asleep, and then they report nothing.
-    library.setPlaying(deckPlaying.current || playing)
-  }, [library])
+  const notePreview = useCallback(
+    (playing: boolean) => library.setPlaying('set', playing),
+    [library],
+  )
   useShortcuts(
     useCallback(
       // Keys should not move decks that are out of sight.
@@ -165,7 +163,7 @@ function Desk({ client, library }: { client: EngineClient; library: Library }) {
     () =>
       client.onState(({ A, B }) => {
         deckPlaying.current = A.playing || B.playing
-        library.setPlaying(deckPlaying.current || previewing.current)
+        library.setPlaying('decks', deckPlaying.current)
       }),
     [client, library],
   )

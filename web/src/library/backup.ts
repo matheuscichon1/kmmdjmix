@@ -4,6 +4,7 @@ import type { Cues } from './cues'
 import type { Settings, Show, Track } from './types'
 import { KIND_NAMES } from '../set/types'
 import type { DjSet, SetItem } from '../set/types'
+import type { Version } from '../version/version'
 
 const APP = 'kmmdjmix'
 const VERSION = 1
@@ -38,6 +39,13 @@ const isNumberOrNull = (value: unknown) => value === null || Number.isFinite(val
 const isCue = (cue: Cues[number]) =>
   cue === null || (Number.isFinite(cue?.position) && typeof cue?.name === 'string')
 
+const isVersion = (value: Partial<Version> | null) =>
+  typeof value?.source === 'string' &&
+  Array.isArray(value.pieces) &&
+  value.pieces.every((piece) => Number.isFinite(piece?.from) && Number.isFinite(piece?.to)) &&
+  [value.fadeIn, value.fadeOut, value.gain, value.semitones].every(Number.isFinite) &&
+  isNumberOrNull(value.bpm)
+
 function isTrack(value: Partial<Track> | null) {
   return (
     typeof value?.id === 'string' &&
@@ -45,6 +53,7 @@ function isTrack(value: Partial<Track> | null) {
     typeof value.artist === 'string' &&
     Array.isArray(value.places) &&
     Array.isArray(value.tags) &&
+    (value.version === undefined || isVersion(value.version)) &&
     (value.cues === undefined || (Array.isArray(value.cues) && value.cues.every(isCue))) &&
     ['new', 'ready', 'error'].includes(value.status ?? '') &&
     [value.bpm, value.firstBeat, value.lufs, value.peak, value.energy].every(isNumberOrNull) &&

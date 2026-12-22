@@ -25,18 +25,24 @@ export class Core {
   private readonly handle: number
   private readonly bufferAt: number
   private buffer: Float32Array
+  /** Kept between calls: garbage on the audio thread is collected while it should play. */
+  private block: Float32Array
 
   constructor(module: WebAssembly.Module, sampleRate: number) {
     this.wasm = new WebAssembly.Instance(module).exports as Exports
     this.handle = this.wasm.engine_new(sampleRate)
     this.bufferAt = this.wasm.engine_buffer(this.handle)
     this.buffer = this.mapBuffer()
+    this.block = this.buffer.subarray(0, 0)
   }
 
   /** Interleaved stereo, valid until the next call of any kind. */
   render(frames: number): Float32Array {
     this.wasm.engine_render(this.handle, frames)
-    return this.currentBuffer().subarray(0, frames * 2)
+    const buffer = this.currentBuffer()
+    if (this.block.buffer !== buffer.buffer || this.block.length !== frames * 2)
+      this.block = buffer.subarray(0, frames * 2)
+    return this.block
   }
 
   beginTrack(deck: DeckId, frames: number) {

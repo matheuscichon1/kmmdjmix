@@ -24,6 +24,7 @@ import { SettingsDialog } from './SettingsDialog'
 import { TrackEditor } from './TrackEditor'
 import { TrackTable } from './TrackTable'
 import type { Column, Sort } from './TrackTable'
+import { VersionDialog } from './version/VersionDialog'
 
 type Row = Track & { reason: string }
 type View = 'all' | 'set' | DeckId
@@ -95,11 +96,17 @@ export function TrackList({ library, state, onDecks, sounding, onLoad, set, onAd
   const [sort, setSort] = useState<Sort>()
   const [open, setOpen] = useState<Open>()
   const [editing, setEditing] = useState<string>()
+  const [making, setMaking] = useState<{ source: Track; old?: Track }>()
   const [dragging, setDragging] = useState(false)
   const [problem, setProblem] = useState('')
   const input = useRef<HTMLInputElement>(null)
   const show = state.shows.find(({ endedAt }) => endedAt === null)
   const edited = tracks.find(({ id }) => id === editing)
+  const original = edited?.version && tracks.find(({ id }) => id === edited.version!.source)
+  function make(source: Track, old?: Track) {
+    setEditing(undefined)
+    setMaking({ source, old })
+  }
 
   const rows = useMemo<Row[]>(() => {
     const wanted = plain(search.trim())
@@ -400,7 +407,18 @@ export function TrackList({ library, state, onDecks, sounding, onLoad, set, onAd
           track={edited}
           library={library}
           isHere={here.has(edited.id)}
+          onChangeVersion={original && (() => make(original, edited))}
+          onNewVersion={() => make(edited)}
           onClose={() => setEditing(undefined)}
+        />
+      )}
+      {making && (
+        <VersionDialog
+          source={making.source}
+          old={making.old}
+          library={library}
+          isOnDeck={DECKS.some((id) => onDecks[id] === making.old?.id)}
+          onClose={() => setMaking(undefined)}
         />
       )}
     </section>

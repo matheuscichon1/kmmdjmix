@@ -99,10 +99,12 @@ Aberto a partir da biblioteca: início e fim, fade de entrada e saída, ganho co
 botão "igualar volume" (padrão -14 LUFS, configurável; nunca passa de -1 dBTP),
 BPM alvo sem alterar o tom e mudança de tom em semitons.
 
-- Os ajustes são guardados como instruções; o arquivo original só é lido.
-- Valem para a track em todo lugar. Num set, cada item pode ter início, fim e BPM
-  próprios, sem afetar os outros sets.
-- "Exportar track ajustada" gera um novo WAV.
+- O resultado é uma versão: uma nova linha na lista, usada nos decks e nos sets como
+  qualquer música. Dá para ter várias versões da mesma música, e a original não muda.
+- As instruções ficam guardadas com a versão e vão no backup. O som pode ser refeito a
+  partir delas e do arquivo original, que só é lido.
+- Num set, cada item pode ter início, fim e BPM próprios, sem afetar os outros sets.
+- "Exportar WAV" salva a versão em um arquivo.
 
 ### Montar o set
 

@@ -70,14 +70,14 @@ export class EngineClient {
   }
 
   /**
-   * Replaces the deck's track. Rejects with `DecodeError`, keeping the current
+   * Replaces the deck's track with a file, or with stereo at the context's rate. Rejects with `DecodeError`, keeping the current
    * track. Resolves to the track's waveform, or to nothing when a newer load of
    * the same deck took its place before this one reached the deck.
    */
-  async load(deck: DeckId, file: File): Promise<Waveform | undefined> {
+  async load(deck: DeckId, sound: File | Float32Array): Promise<Waveform | undefined> {
     void this.context.resume()
     const turn = ++this.loads[deck]
-    const samples = await decodeFile(this.context, file)
+    const samples = sound instanceof File ? await decodeFile(this.context, sound) : sound
     const send = async () => {
       if (turn !== this.loads[deck]) return undefined
       await this.request({ type: 'beginTrack', deck, frames: samples.length / 2 })

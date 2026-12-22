@@ -1,3 +1,4 @@
+import type { Version } from '../version/version'
 import type { Cues } from './cues'
 
 /** Where a file was seen. A track can be in several places. */
@@ -41,8 +42,13 @@ export type Track = {
   tags: string[]
   /** Missing until the person changes the suggested ones. */
   cues?: Cues
+  /** For tracks made here from another one. */
+  version?: Version
   addedAt: number
 }
+
+/** The sound of a version, kept by the browser. */
+export type VersionFile = { id: string; file: File }
 
 export type Folder = { id: string; name: string; handle: FileSystemDirectoryHandle }
 

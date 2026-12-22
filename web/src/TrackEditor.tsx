@@ -12,13 +12,22 @@ import type { Track } from './library/types'
 /** A longer pause starts the count again. */
 const TAP_PAUSE_MS = 2000
 
-type Props = { track: Track; library: Library; isHere: boolean; onClose: () => void }
+type Props = {
+  track: Track
+  library: Library
+  isHere: boolean
+  /** Opens the version again. Undefined for tracks that are not one, or whose original is gone. */
+  onChangeVersion: (() => void) | undefined
+  onNewVersion: () => void
+  onClose: () => void
+}
 
-export function TrackEditor({ track, library, isHere, onClose }: Props) {
+export function TrackEditor({ track, library, isHere, onChangeVersion, onNewVersion, onClose }: Props) {
   const [bpm, setBpm] = useState(track.bpm === null ? '' : formatBpm(track.bpm))
   const [title, setTitle] = useState(track.title)
   const [artist, setArtist] = useState(track.artist)
   const [tags, setTags] = useState(track.tags.join(', '))
+  const [asking, setAsking] = useState(false)
   const taps = useRef<number[]>([])
   const edit = (change: Parameters<Library['edit']>[1]) => void library.edit(track.id, change)
 
@@ -39,6 +48,20 @@ export function TrackEditor({ track, library, isHere, onClose }: Props) {
     <Dialog isOpen onOpenChange={(open) => !open && onClose()} width={480} purpose="info">
       <DialogHeader title="Editar música" onOpenChange={(open) => !open && onClose()} />
       <div className="form">
+        <div className="energy">
+          <span>Cortar, repetir, fades, volume, BPM e tom</span>
+          <div className="form-row">
+            {onChangeVersion && <Button label="Mudar esta versão" onClick={onChangeVersion} />}
+            <Button label="Criar nova versão" isDisabled={!isHere} onClick={onNewVersion} />
+          </div>
+          {track.version && !isHere && (
+            <span className="hint">
+              {onChangeVersion
+                ? 'O som desta versão não está neste navegador. Abra Mudar esta versão e salve para refazê-lo.'
+                : 'O som desta versão não está neste navegador, e a música original saiu da lista.'}
+            </span>
+          )}
+        </div>
         <TextInput
           label="Título"
           value={title}
@@ -115,11 +138,13 @@ export function TrackEditor({ track, library, isHere, onClose }: Props) {
               onClick={() => edit({ bpmChecked: true, keyChecked: true })}
             />
           )}
-          {!isHere && (
+          {(!isHere || track.version) && (
             <Button
-              label="Tirar da lista"
+              label={asking ? 'Apagar esta versão de vez' : 'Tirar da lista'}
               variant="destructive"
               onClick={() => {
+                // Its sound exists nowhere else.
+                if (track.version && isHere && !asking) return setAsking(true)
                 onClose()
                 void library.removeTrack(track.id)
               }}

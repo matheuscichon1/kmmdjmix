@@ -2,6 +2,7 @@ import { expect, test } from 'vitest'
 import { needsBackup, readBackup, writeBackup } from './backup'
 import { newItem, newSet } from '../set/types'
 import { DEFAULT_SETTINGS } from './types'
+import { newVersion } from '../version/version'
 
 const track = {
   id: 'a', title: 'Lua', artist: '', seconds: 1, format: 'MP3', kbps: 320, lossless: false,
@@ -9,10 +10,11 @@ const track = {
   bpmChecked: true, keyChecked: false, lufs: null, peak: null, energy: 4, tags: ['praia'], addedAt: 0,
 }
 
+const edit = { ...track, id: 'b', version: newVersion(track) }
 const set = { ...newSet('Sábado'), items: [newItem('a')] }
 
 test('a backup comes back as it was', () => {
-  const backup = { tracks: [track], shows: [], sets: [set], settings: DEFAULT_SETTINGS }
+  const backup = { tracks: [track, edit], shows: [], sets: [set], settings: DEFAULT_SETTINGS }
   expect(readBackup(writeBackup(backup))).toEqual(backup)
 })
 
@@ -30,6 +32,7 @@ test('refuses anything else', () => {
     JSON.stringify({ ...good, tracks: [{ id: 'a' }] }),
     JSON.stringify({ ...good, tracks: [{ ...track, bpm: 'rápido' }] }),
     JSON.stringify({ ...good, tracks: [{ ...track, key: 'Am' }] }),
+    JSON.stringify({ ...good, tracks: [{ ...edit, version: { ...edit.version, pieces: [{ from: 0 }] } }] }),
     JSON.stringify({ ...good, sets: [{ ...set, items: [{ ...set.items[0], mix: { kind: 'x', bars: 8 } }] }] }),
   ])
     expect(readBackup(bad)).toBeNull()
