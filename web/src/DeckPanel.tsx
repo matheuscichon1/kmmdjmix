@@ -15,12 +15,14 @@ import { clock, formatBpm, parseBpm } from './format'
 import { FxStrip } from './FxStrip'
 import type { DeckAction } from './keyboard'
 import { camelot, keyName, shiftKey } from './library/camelot'
-import { atNearestBeat, putCue, suggestCues } from './library/cues'
+import { atNearestBeat, putCue, SLOTS, suggestCues } from './library/cues'
 import type { Cues } from './library/cues'
 import type { TrackEdit } from './library/library'
 import type { Track } from './library/types'
+import { useControls, useFader, useLights } from './midi/controls'
 import { CuePads, LoopPads } from './Pads'
 import { useDeckState } from './useDeckState'
+import { useJog } from './useJog'
 
 type Message = { status: 'info' | 'error'; text: string }
 
@@ -52,6 +54,8 @@ const formatSpeed = (speed: number) => `${percent.format(speed)}%`
 export type DeckHandle = { load: (track: Track) => void; act: (action: DeckAction) => void }
 
 const KEYBOARD_LOOP_BEATS = 4
+const SHORTEST_LOOP = 0.5
+const LONGEST_LOOP = 32
 const NO_CUES: Cues = []
 
 /** The deck's track as it sounds now, with speed and semitones applied. */
@@ -88,6 +92,8 @@ export function DeckPanel({ ref, id, client, isGuarded, track, onFile, onOpen, o
   const [dragging, setDragging] = useState(false)
   const [fxOn, setFxOn] = useState(false)
   const latestLoad = useRef(0)
+  /** Where the CUE button of a controller goes back to. */
+  const returnTo = useRef<number>(undefined)
   const fileInput = useRef<HTMLInputElement>(null)
 
   const name = track ? [track.title, track.artist].filter(Boolean).join(' – ') : ''
@@ -118,6 +124,7 @@ export function DeckPanel({ ref, id, client, isGuarded, track, onFile, onOpen, o
       if (loadedWave) {
         setWave(loadedWave)
         setTypedBpm(undefined)
+        returnTo.current = undefined
         setLoads((count) => count + 1)
         onLoaded(next.id)
       }
@@ -225,6 +232,51 @@ export function DeckPanel({ ref, id, client, isGuarded, track, onFile, onOpen, o
     setSpeed(value)
     void client.send({ type: 'tempo', deck: id, rate: 1 + value / 100 })
   }
+
+  /** Goes back and stops while playing, or marks the place while paused. */
+  async function goBack() {
+    if (!loaded) return
+    if (isLocked) return setMessage({ status: 'error', text: MESSAGES.locked })
+    if (playing) {
+      await client.send({ type: 'pause', deck: id })
+      return seek(returnTo.current ?? cues.find((cue) => cue)?.position ?? 0)
+    }
+    returnTo.current = position
+    setMessage({ status: 'info', text: `Ponto CUE marcado em ${clock(position)}.` })
+  }
+
+  function resizeLoop(by: number) {
+    if (!state?.loop || !grid) return
+    const beats = ((state.loop.to - state.loop.from) * grid.bpm * by) / 60
+    if (beats >= SHORTEST_LOOP && beats <= LONGEST_LOOP) void pressLoop(beats)
+  }
+
+  const jog = useJog({
+    loaded, playing, position, duration, seek,
+    bend: (factor) => void client.send({ type: 'tempo', deck: id, rate: (1 + speed / 100) * factor }),
+  })
+  useFader(`tempo${id}`, speed, -reach, reach, changeSpeed)
+  useControls({
+    [`play${id}`]: { press: toggle },
+    [`sync${id}`]: { press: () => act({ type: 'sync' }) },
+    [`return${id}`]: { press: () => void goBack() },
+    [`loop${id}`]: { press: () => act({ type: 'loop' }) },
+    [`halve${id}`]: { press: () => resizeLoop(0.5) },
+    [`double${id}`]: { press: () => resizeLoop(2) },
+    [`fx${id}`]: { press: () => act({ type: 'fx' }) },
+    [`jog${id}`]: { turn: jog },
+    ...Object.fromEntries(
+      Array.from({ length: SLOTS }, (_, slot) => [`cue${slot + 1}${id}`, { press: () => pressCue(slot) }]),
+    ),
+  })
+  useLights({
+    [`play${id}`]: playing,
+    [`loop${id}`]: !!state?.loop,
+    [`fx${id}`]: fxOn,
+    ...Object.fromEntries(
+      Array.from({ length: SLOTS }, (_, slot) => [`cue${slot + 1}${id}`, loaded && !!cues[slot]]),
+    ),
+  })
 
   async function sync() {
     const result = await client.send({ type: 'sync', deck: id })

@@ -1,7 +1,7 @@
 import { Button } from '@astryxdesign/core/Button'
 import { Switch } from '@astryxdesign/core/Switch'
 import { Theme } from '@astryxdesign/core/theme'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { EngineClient } from './audio/client'
 import type { DeckId } from './audio/protocol'
 import { DeckPanel } from './DeckPanel'
@@ -11,6 +11,8 @@ import type { DeckAction } from './keyboard'
 import { Library } from './library/library'
 import { evenGain } from './library/loudness'
 import { BrowserStore, temporaryStore } from './library/store'
+import { ControllerDialog } from './midi/ControllerDialog'
+import { midi } from './midi/midi'
 import { Mixer } from './Mixer'
 import { Recorder } from './Recorder'
 import { ShortcutsDialog } from './ShortcutsDialog'
@@ -135,6 +137,14 @@ function Desk({ client, library }: { client: EngineClient; library: Library }) {
   useShowLog(client, library, onDecks)
   const stage = useStage()
   const [helping, setHelping] = useState(false)
+  const [plugging, setPlugging] = useState(false)
+  const midiState = useSyncExternalStore(midi.subscribe, midi.current)
+  const { controllers } = state.settings
+  useEffect(() => midi.setMaps(controllers), [controllers])
+  useEffect(() => {
+    midi.isResting = () => library.isPlaying('set') || library.isPlaying('version')
+    void midi.reconnect()
+  }, [library])
   const [screen, setScreen] = useState<'mix' | 'set'>('mix')
   const isSet = screen === 'set' && !stage.on
   const [setId, setSetId] = useState<string>()
@@ -213,6 +223,7 @@ function Desk({ client, library }: { client: EngineClient; library: Library }) {
         <div className="top-actions">
           <AudioFailures client={client} />
           <Recorder client={client} trackOn={trackOn} />
+          {!stage.on && <Button label="Controladora" size="sm" onClick={() => setPlugging(true)} />}
           {!stage.on && <Button label="Atalhos" size="sm" onClick={() => setHelping(true)} />}
           {stage.on && (
             <Switch size="sm" label="Trava" value={stage.locked} onChange={stage.setLocked} />
@@ -250,6 +261,15 @@ function Desk({ client, library }: { client: EngineClient; library: Library }) {
         sounding={sounding}
         onLoad={(id, track) => decks.current[id]?.load(track)}
       />
+      {plugging && (
+        <ControllerDialog
+          midi={midi}
+          state={midiState}
+          maps={controllers}
+          library={library}
+          onClose={() => setPlugging(false)}
+        />
+      )}
       {helping && <ShortcutsDialog onClose={() => setHelping(false)} />}
     </main>
   )

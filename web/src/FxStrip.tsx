@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { EngineClient } from './audio/client'
 import type { DeckId, Fx } from './audio/protocol'
 import { Knob } from './Knob'
+import { useFader } from './midi/controls'
 
 const KINDS: { fx: Fx; label: string; lengths: number[] }[] = [
   { fx: 'echo', label: 'Eco', lengths: [0.25, 0.5, 0.75, 1, 2] },
@@ -22,6 +23,7 @@ export function FxStrip({ id, client, isOn, onToggle }: Props) {
   const [fx, setFx] = useState<Fx>('echo')
   const [beats, setBeats] = useState<Record<Fx, number>>({ echo: 0.5, reverb: 1, sweep: 4 })
   const [amount, setAmount] = useState(0.5)
+  useFader(`fxAmount${id}`, amount, 0, 1, setAmount)
   const kind = KINDS.find((kind) => kind.fx === fx)!
 
   useEffect(

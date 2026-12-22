@@ -2,8 +2,9 @@
 
 Ambiente web para mixar, criar sets e ajustar tracks para shows.
 
-**Hoje:** dois decks com forma de onda, sincronização, mudança de velocidade sem
-alterar o tom e uma lista de músicas que dura enquanto a página está aberta. As próximas etapas estão em `docs/superpowers/`.
+**Hoje:** biblioteca com BPM e tom, dois decks com cues, loops e efeitos, mixer,
+gravação, montagem e exportação de sets, edição de tracks, envio para o rekordbox
+e controladoras MIDI com modo aprender. O que cada etapa entrega está em `docs/superpowers/`.
 
 As músicas são abertas no seu navegador e não saem do computador.
 

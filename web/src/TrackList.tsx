@@ -11,6 +11,7 @@ import { CheckDialog } from './CheckDialog'
 import type { Sounding } from './DeckPanel'
 import { formatBpm, length } from './format'
 import { HistoryDialog } from './HistoryDialog'
+import { useControls } from './midi/controls'
 import { needsBackup } from './library/backup'
 import { ALL_KEYS, camelot, keyName } from './library/camelot'
 import { AUDIO } from './library/library'
@@ -124,6 +125,22 @@ export function TrackList({ library, state, onDecks, sounding, onLoad, set, onAd
   }, [tracks, search, view, onDecks, sounding, set])
 
   const ordered = useMemo(() => sorted(rows, sort), [rows, sort])
+
+  const [marked, setMarked] = useState<string>()
+  const markedTrack = ordered.find(({ id }) => id === marked)
+  const loadMarked = (deck: DeckId) => ({
+    press: () => markedTrack && here.has(markedTrack.id) && onLoad(deck, markedTrack),
+  })
+  useControls({
+    browse: {
+      turn: (ticks) => {
+        const from = markedTrack ? ordered.indexOf(markedTrack) + ticks : 0
+        setMarked(ordered[Math.max(0, Math.min(ordered.length - 1, from))]?.id)
+      },
+    },
+    loadA: loadMarked('A'),
+    loadB: loadMarked('B'),
+  })
 
   async function addFolder() {
     setProblem('')
@@ -390,6 +407,7 @@ export function TrackList({ library, state, onDecks, sounding, onLoad, set, onAd
         columns={columns}
         sort={sort}
         onSort={setSort}
+        marked={marked}
         empty={<EmptyState isCompact title={emptyTitle} description={emptyDescription} />}
       />
       {open === 'check' && (

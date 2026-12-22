@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { EngineClient } from './audio/client'
 import type { Band, DeckId, EngineState } from './audio/protocol'
 import { Knob } from './Knob'
+import { useFader } from './midi/controls'
 import { deckThemes } from './theme'
 
 const decibels = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1, signDisplay: 'exceptZero' })
@@ -22,6 +23,11 @@ type Props = { client: EngineClient; trims: Record<DeckId, number> }
 
 export function Mixer({ client, trims }: Props) {
   const [crossfader, setCrossfader] = useState(0)
+  function cross(value: number) {
+    setCrossfader(value)
+    void client.send({ type: 'crossfader', value: value / 100 })
+  }
+  useFader('crossfader', crossfader, -100, 100, cross)
   const channel = (id: DeckId) => (
     <Theme theme={deckThemes[id]} mode="dark">
       <Channel id={id} client={client} trim={trims[id]} />
@@ -42,12 +48,9 @@ export function Mixer({ client, trims }: Props) {
           value={crossfader}
           valueDisplay="none"
           formatValue={(value) =>
-            value === 0 ? 'Centro' : `${Math.abs(value)}% para ${value < 0 ? 'A' : 'B'}`
+            value === 0 ? 'Centro' : `${Math.round(Math.abs(value))}% para ${value < 0 ? 'A' : 'B'}`
           }
-          onChange={(value: number) => {
-            setCrossfader(value)
-            void client.send({ type: 'crossfader', value: value / 100 })
-          }}
+          onChange={cross}
         />
         <div className="ends" aria-hidden="true">
           <span>A</span>
@@ -63,6 +66,20 @@ function Channel({ id, client, trim }: { id: DeckId; client: EngineClient; trim:
   const [boost, setBoost] = useState(1)
   const [bands, setBands] = useState<Record<Band, number>>({ low: 1, mid: 1, high: 1 })
   const [filter, setFilter] = useState(0)
+  function setBand(band: Band, value: number) {
+    setBands((all) => ({ ...all, [band]: value }))
+    void client.send({ type: 'eq', deck: id, band, value })
+  }
+  function sweep(value: number) {
+    setFilter(value)
+    void client.send({ type: 'filter', deck: id, value })
+  }
+  useFader(`volume${id}`, volume, 0, 100, setVolume)
+  useFader(`gain${id}`, boost, 0, 2, setBoost)
+  useFader(`high${id}`, bands.high, 0, 2, (value) => setBand('high', value))
+  useFader(`mid${id}`, bands.mid, 0, 2, (value) => setBand('mid', value))
+  useFader(`low${id}`, bands.low, 0, 2, (value) => setBand('low', value))
+  useFader(`filter${id}`, filter, -1, 1, sweep)
   const gain = (volume / 100) * boost * 10 ** (trim / 20)
   useEffect(() => void client.send({ type: 'gain', deck: id, value: gain }), [client, id, gain])
 
@@ -89,10 +106,7 @@ function Channel({ id, client, trim }: { id: DeckId; client: EngineClient; trim:
             max={2}
             rest={1}
             format={toDecibels}
-            onChange={(value) => {
-              setBands((all) => ({ ...all, [band]: value }))
-              void client.send({ type: 'eq', deck: id, band, value })
-            }}
+            onChange={(value) => setBand(band, value)}
           />
         ))}
         <Knob
@@ -103,10 +117,7 @@ function Channel({ id, client, trim }: { id: DeckId; client: EngineClient; trim:
           max={1}
           rest={0}
           format={formatFilter}
-          onChange={(value) => {
-            setFilter(value)
-            void client.send({ type: 'filter', deck: id, value })
-          }}
+          onChange={sweep}
         />
       </div>
       <div className="fader">
@@ -115,11 +126,11 @@ function Channel({ id, client, trim }: { id: DeckId; client: EngineClient; trim:
           isLabelHidden
           orientation="vertical"
           value={volume}
-          formatValue={(value) => `${value}%`}
+          formatValue={(value) => `${Math.round(value)}%`}
           valueDisplay="none"
           onChange={(value: number) => setVolume(value)}
         />
-        <output>{volume}%</output>
+        <output>{Math.round(volume)}%</output>
       </div>
       <Meter client={client} read={(state) => state[id].level} name={`Nível ${id}`} />
     </div>

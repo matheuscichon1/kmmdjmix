@@ -1,4 +1,5 @@
 import type { Version } from '../version/version'
+import type { ControlMap } from '../midi/map'
 import type { Cues } from './cues'
 
 /** Where a file was seen. A track can be in several places. */
@@ -61,6 +62,8 @@ export type Settings = { lowestBpm: number; evenVolume: boolean; backedUpAt: num
   paths: Record<string, string>
   /** Milliseconds that MP3 files start later in rekordbox than here. */
   mp3Shift: number
+  /** What the person taught, by the controller's name. */
+  controllers: Record<string, ControlMap>
 }
 export const DEFAULT_SETTINGS: Settings = {
   lowestBpm: 85,
@@ -69,4 +72,5 @@ export const DEFAULT_SETTINGS: Settings = {
   changedAt: null,
   paths: {},
   mp3Shift: 0,
+  controllers: {},
 }

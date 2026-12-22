@@ -22,10 +22,12 @@ type Props<Row> = {
   sort: Sort | undefined
   onSort: (sort: Sort | undefined) => void
   empty: ReactNode
+  /** The row a controller is on. */
+  marked?: string
 }
 
 /** Draws only the rows in view, because a DJ's library has thousands. */
-export function TrackTable<Row extends { id: string }>({ rows, columns, sort, onSort, empty }: Props<Row>) {
+export function TrackTable<Row extends { id: string }>({ rows, columns, sort, onSort, empty, marked }: Props<Row>) {
   const box = useRef<HTMLDivElement>(null)
   const [scrolled, setScrolled] = useState(0)
   const [height, setHeight] = useState(400)
@@ -36,6 +38,17 @@ export function TrackTable<Row extends { id: string }>({ rows, columns, sort, on
     observer.observe(element)
     return () => observer.disconnect()
   }, [])
+
+  const markedAt = marked === undefined ? -1 : rows.findIndex(({ id }) => id === marked)
+  useLayoutEffect(() => {
+    if (markedAt < 0) return
+    const element = box.current!
+    // The header, as tall as a row, covers the first one.
+    const top = markedAt * ROW_HEIGHT
+    const lowest = top + 2 * ROW_HEIGHT - element.clientHeight
+    if (element.scrollTop > top) element.scrollTop = top
+    else if (element.scrollTop < lowest) element.scrollTop = lowest
+  }, [markedAt])
 
   const first = Math.max(0, Math.min(Math.floor(scrolled / ROW_HEIGHT), rows.length) - SPARE)
   const last = Math.min(rows.length, first + Math.ceil(height / ROW_HEIGHT) + 2 * SPARE)
@@ -89,7 +102,7 @@ export function TrackTable<Row extends { id: string }>({ rows, columns, sort, on
         <tbody>
           {gap(first)}
           {rows.slice(first, last).map((row, i) => (
-            <tr key={row.id} aria-rowindex={first + i + 2}>
+            <tr key={row.id} aria-rowindex={first + i + 2} aria-current={row.id === marked || undefined}>
               {columns.map(({ key, render }) => (
                 <td key={key}>{render(row)}</td>
               ))}
