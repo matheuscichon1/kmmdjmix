@@ -8,6 +8,7 @@ export type Format = { sampleRate: 44_100 | 48_000; bits: 16 | 24 }
 
 /** Where the file goes. Nothing looks finished before `finish`. */
 export type Sink = {
+  isOnDisk: boolean
   write(bytes: Uint8Array<ArrayBuffer>): Promise<void>
   finish(header: DataView<ArrayBuffer>): Promise<void>
   cancel(): Promise<void>
@@ -103,6 +104,7 @@ export async function fileSink(handle: FileSystemFileHandle): Promise<Sink> {
   const file = await handle.createWritable()
   await file.write(new Uint8Array(HEADER_BYTES))
   return {
+    isOnDisk: true,
     write: (bytes) => file.write(bytes),
     async finish(header) {
       await file.write({ type: 'write', position: 0, data: header })
@@ -116,6 +118,7 @@ export async function fileSink(handle: FileSystemFileHandle): Promise<Sink> {
 export function memorySink(save: (file: Blob) => void): Sink {
   const blobs: Blob[] = []
   return {
+    isOnDisk: false,
     async write(bytes) {
       blobs.push(new Blob([bytes])) // the browser can move blobs out of memory
     },

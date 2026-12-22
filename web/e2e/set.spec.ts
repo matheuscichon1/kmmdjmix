@@ -17,7 +17,7 @@ async function addTracks(page: Page, tracks: [name: string, bpm: number, seconds
     await library(page).locator('input[type=file]').setInputFiles({
       name: `${name}.wav`, mimeType: 'audio/wav', buffer: Buffer.from(makeWav({ seconds, bpm, volume: 1 - i / 50 })), // equal files are one track
     })
-  const count = `${tracks.length} músicas`
+  const count = tracks.length === 1 ? '1 música' : `${tracks.length} músicas`
   await expect(library(page).locator('.count')).toHaveText(count, { timeout: 45_000 })
   await page.getByRole('button', { name: 'Set', exact: true }).click()
   for (const [name] of tracks) {
@@ -112,6 +112,22 @@ test('plays a transition, and never over a playing deck', async ({ page }) => {
   await expect(status(page)).toHaveText('Pause os decks antes de ouvir o set.')
 })
 
+test('reading new tracks waits while the set plays', async ({ page }) => {
+  await addTracks(page, [['um', 120]])
+  await button(page, 'Ouvir o set').click()
+  const position = view(page).getByRole('slider', { name: 'Ouvir a partir de' })
+  await expect(position).toHaveAttribute('aria-valuetext', '00:00:01', { timeout: 15_000 })
+  await library(page).locator('input[type=file]').setInputFiles({
+    name: 'dois.wav', mimeType: 'audio/wav', buffer: Buffer.from(makeWav({ seconds: 20, bpm: 125 })),
+  })
+  const count = library(page).locator('.count')
+  await expect(count).toContainText('falta 1')
+  await page.waitForTimeout(8000)
+  await expect(count).toContainText('falta 1')
+  await button(page, 'Parar').click()
+  await expect(count).toHaveText('2 músicas', { timeout: 20_000 })
+})
+
 test('rehearses every transition and stops', async ({ page }) => {
   await addTracks(page, [['um', 120, 60], ['dois', 125, 60], ['três', 122, 60]])
   for (const name of [/um/, /dois/]) {
@@ -142,8 +158,10 @@ test('exports what was planned, on the beat', async ({ page }) => {
   await button(page, 'Exportar').click()
   const dialog = page.getByRole('dialog')
   const planned = /00:0(\d):(\d\d)/.exec(await dialog.innerText())!
-  const wait = page.waitForEvent('download')
   await dialog.getByRole('button', { name: 'Exportar WAV' }).click()
+  await expect(dialog.getByText('Agora baixe o arquivo')).toBeVisible({ timeout: 60_000 })
+  const wait = page.waitForEvent('download')
+  await dialog.getByRole('button', { name: 'Baixar WAV' }).click()
   const { file, header } = await wavOf(await wait)
   expect(header.getUint32(24, true)).toBe(44_100)
   expect(header.getUint32(40, true)).toBe(file.length - 44)
@@ -156,6 +174,14 @@ test('exports what was planned, on the beat', async ({ page }) => {
   const list = page.waitForEvent('download')
   await dialog.getByRole('button', { name: 'Baixar tracklist' }).click()
   expect(await readFile((await (await list).path())!, 'utf8')).toMatch(/^00:00:00 um\n00:00:\d\d dois\n00:0\d:\d\d três\n$/)
+
+  // Inside another page, which saves files for the app but takes no WAV.
+  await page.evaluate(() => {
+    const save = async ({ filename }: { filename: string }) => void ((window as any).saved = filename)
+    ;(window as any).claude = { use: async () => ({ save }) }
+  })
+  await dialog.getByRole('button', { name: 'Baixar WAV' }).click()
+  await expect.poll(() => page.evaluate(() => (window as any).saved)).toBe('Set 1.zip')
 })
 
 test('writes to the disk, and a cancelled export leaves nothing', async ({ page }) => {

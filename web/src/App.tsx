@@ -144,7 +144,9 @@ function Desk({ client, library }: { client: EngineClient; library: Library }) {
   const previewing = useRef(false)
   const notePreview = useCallback((playing: boolean) => {
     previewing.current = playing
-  }, [])
+    // The decks may be asleep, and then they report nothing.
+    library.setPlaying(deckPlaying.current || playing)
+  }, [library])
   useShortcuts(
     useCallback(
       // Keys should not move decks that are out of sight.

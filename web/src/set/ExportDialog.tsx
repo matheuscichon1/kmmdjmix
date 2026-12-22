@@ -2,8 +2,8 @@ import { Button } from '@astryxdesign/core/Button'
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog'
 import { useEffect, useRef, useState } from 'react'
 import { hours, tracklist } from '../audio/recording'
-import { saveFile } from '../format'
 import type { Track } from '../library/types'
+import { saveFile } from '../save'
 import { bytesOf, exportSet, fileSink, fits, memorySink, MissingFile } from './export'
 import type { Format, Sink } from './export'
 import type { Plan } from './plan'
@@ -23,6 +23,8 @@ export function ExportDialog({ name, plan, missing, isDeckPlaying, open, onClose
   const [bits, setBits] = useState<Format['bits']>(16)
   const [progress, setProgress] = useState<{ done: number; left: number }>()
   const [message, setMessage] = useState('')
+  /** Made, but still only in this page. */
+  const [made, setMade] = useState<Blob>()
   const job = useRef<AbortController>(undefined)
   const format = { sampleRate: rate, bits }
   const fileName = name.replace(/[\\/:*?"<>|]/g, '-').trim() || 'set'
@@ -46,13 +48,14 @@ export function ExportDialog({ name, plan, missing, isDeckPlaying, open, onClose
       })
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') throw error
-      return memorySink((file) => saveFile(file, `${fileName}.wav`)) // embedded pages have no picker
+      return memorySink(setMade) // pages inside others have no picker
     }
     return fileSink(handle)
   }
 
   async function start() {
     setMessage('')
+    setMade(undefined)
     if (isDeckPlaying()) return setMessage('Pause os decks antes de exportar, para não falhar o som.')
     const stop = (job.current = new AbortController())
     try {
@@ -63,7 +66,7 @@ export function ExportDialog({ name, plan, missing, isDeckPlaying, open, onClose
         const spent = (performance.now() - startedAt) / 1000
         setProgress({ done: seconds, left: (spent / seconds) * Math.max(0, plan.total - seconds) })
       }, stop.signal)
-      setMessage(`Pronto: ${fileName}.wav`)
+      setMessage(sink.isOnDisk ? `Pronto: ${fileName}.wav` : 'Pronto. Agora baixe o arquivo.')
     } catch (error) {
       if (stop.signal.aborted) setMessage('Exportação cancelada. Nenhum arquivo ficou pela metade.')
       else if (error instanceof MissingFile) setMessage(`Não encontrei o arquivo de ${error.track.title}.`)
@@ -74,6 +77,11 @@ export function ExportDialog({ name, plan, missing, isDeckPlaying, open, onClose
     } finally {
       setProgress(undefined)
     }
+  }
+
+  async function save(content: Blob, name: string) {
+    setMessage('')
+    setMessage(await saveFile(content, name))
   }
 
   const percent = progress && Math.min(100, Math.floor((progress.done / plan.total) * 100))
@@ -130,15 +138,18 @@ export function ExportDialog({ name, plan, missing, isDeckPlaying, open, onClose
             <Button label="Cancelar exportação" onClick={() => job.current?.abort()} />
           ) : (
             <>
+              {made && (
+                <Button label="Baixar WAV" variant="primary" onClick={() => void save(made, `${fileName}.wav`)} />
+              )}
               <Button
-                label="Exportar WAV"
-                variant="primary"
+                label={made ? 'Exportar de novo' : 'Exportar WAV'}
+                variant={made ? 'secondary' : 'primary'}
                 isDisabled={missing.length > 0 || !fits(plan, format)}
                 onClick={() => void start()}
               />
               <Button
                 label="Baixar tracklist"
-                onClick={() => saveFile(new Blob([tracklist(listed)], { type: 'text/plain' }), `${fileName}.txt`)}
+                onClick={() => void save(new Blob([tracklist(listed)], { type: 'text/plain' }), `${fileName}.txt`)}
               />
               <Button label="Fechar" onClick={onClose} />
             </>

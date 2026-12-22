@@ -3,8 +3,8 @@ import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog'
 import { Selector } from '@astryxdesign/core/Selector'
 import { Switch } from '@astryxdesign/core/Switch'
 import { useRef, useState } from 'react'
-import { saveFile } from './format'
 import type { Library, LibraryState } from './library/library'
+import { saveFile } from './save'
 
 const RANGES = [60, 70, 85, 100]
 const day = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'long' })
@@ -17,7 +17,13 @@ export function SettingsDialog({ state, library, onClose }: Props) {
   const input = useRef<HTMLInputElement>(null)
 
   async function download() {
-    saveFile(await library.backup(), `kmmdjmix-${new Date().toLocaleDateString('sv')}.json`)
+    const last = settings.backedUpAt
+    const problem = await saveFile(
+      await library.backup(),
+      `kmmdjmix-${new Date().toLocaleDateString('sv')}.json`,
+    )
+    if (problem) await library.changeSettings({ backedUpAt: last })
+    setMessage(problem)
   }
 
   async function restore(file: File | undefined) {

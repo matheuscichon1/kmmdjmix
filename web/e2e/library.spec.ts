@@ -339,3 +339,14 @@ test('reading waits while a deck plays', async ({ page }) => {
   await deck(page, 'A').getByRole('button', { name: 'Pausar' }).click()
   await expect(row(page, 'Nova')).toContainText('110,')
 })
+
+test('a backup the person did not save does not count', async ({ page }) => {
+  await page.evaluate(() => {
+    // As in a page that shows the app inside it.
+    ;(window as any).claude = { use: async () => ({ save: () => Promise.reject({ code: 'declined' }) }) }
+  })
+  await page.getByRole('button', { name: 'Ajustes' }).click()
+  await page.getByRole('button', { name: 'Baixar backup' }).click()
+  await expect(page.getByText('O arquivo não foi salvo.')).toBeVisible()
+  await expect(page.getByText('Você ainda não fez nenhum.')).toBeVisible()
+})

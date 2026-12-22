@@ -6,8 +6,8 @@ import { DECKS } from './audio/protocol'
 import type { DeckId } from './audio/protocol'
 import { hours, LONGEST_SECONDS, Recording, tracklist } from './audio/recording'
 import type { Listed } from './audio/recording'
-import { saveFile } from './format'
 import { AUDIBLE, PlayLog } from './playlog'
+import { saveFile } from './save'
 
 type Props = {
   client: EngineClient
@@ -19,6 +19,7 @@ export function Recorder({ client, trackOn }: Props) {
   const [seconds, setSeconds] = useState<number>()
   const [finished, setFinished] = useState<Finished>()
   const [asking, setAsking] = useState(false)
+  const [message, setMessage] = useState('')
   const active = useRef<{ recording: Recording; tracks: Listed[] }>(undefined)
   const tracks = useRef(trackOn)
   useEffect(() => {
@@ -68,6 +69,11 @@ export function Recorder({ client, trackOn }: Props) {
     })
   }, [client, isRecording])
 
+  async function save(content: Blob, name: string) {
+    setMessage('')
+    setMessage(await saveFile(content, name))
+  }
+
   // Closing the page would lose the recording.
   const unsaved = isRecording || finished !== undefined
   useEffect(() => {
@@ -103,18 +109,19 @@ export function Recorder({ client, trackOn }: Props) {
               <Button
                 label="Baixar WAV"
                 variant="primary"
-                onClick={() => saveFile(finished.recording.toWav(), `${finished.name}.wav`)}
+                onClick={() => void save(finished.recording.toWav(), `${finished.name}.wav`)}
               />
               {finished.tracks.length > 0 && (
                 <Button
                   label="Baixar tracklist"
                   onClick={() =>
-                    saveFile(new Blob([tracklist(finished.tracks)], { type: 'text/plain' }), `${finished.name}.txt`)
+                    void save(new Blob([tracklist(finished.tracks)], { type: 'text/plain' }), `${finished.name}.txt`)
                   }
                 />
               )}
               <Button label="Fechar" onClick={() => setAsking(true)} />
             </div>
+            {message && <p role="alert">{message}</p>}
             {asking && (
               <div className="form-row" role="alert">
                 <p>Já baixou? Ao fechar, a gravação é apagada.</p>
@@ -123,6 +130,7 @@ export function Recorder({ client, trackOn }: Props) {
                   variant="destructive"
                   onClick={() => {
                     setFinished(undefined)
+                    setMessage('')
                     setAsking(false)
                   }}
                 />
