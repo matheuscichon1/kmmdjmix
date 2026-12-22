@@ -28,6 +28,8 @@ export type LibraryState = {
   waiting: number
   /** Reading waits while music plays or a show is open, so it never disturbs the sound. */
   isResting: boolean
+  /** Nothing here outlives the page. */
+  isTemporary: boolean
   /** The browser refused to save, so changes would be lost. */
   saveFailed: boolean
 }
@@ -43,7 +45,7 @@ const newId = () => crypto.randomUUID()
 export class Library {
   private state: LibraryState = {
     tracks: [], here: new Set(), folders: [], shows: [], settings: DEFAULT_SETTINGS, waiting: 0,
-    isResting: false, saveFailed: false,
+    isResting: false, isTemporary: false, saveFailed: false,
   }
   private readonly tracks = new Map<string, Track>()
   private readonly folders = new Map<string, Folder>()
@@ -63,7 +65,7 @@ export class Library {
     ])
     for (const track of tracks) library.tracks.set(track.id, track)
     for (const folder of folders) library.folders.set(folder.id, folder)
-    library.state = { ...library.state, shows, settings }
+    library.state = { ...library.state, shows, settings, isTemporary: store.isTemporary }
     library.updateRest()
     for (const folder of folders) void library.readFolder(folder)
     return library
@@ -84,7 +86,7 @@ export class Library {
     const folder = { id: newId(), name: handle.name, handle }
     this.folders.set(folder.id, folder)
     await this.keep(this.store.put('folders', [folder]))
-    void navigator.storage.persist()
+    this.askToKeep()
     return this.readFolder(folder)
   }
 
@@ -107,6 +109,11 @@ export class Library {
     this.state = { ...this.state, isResting: this.playing || this.openShow() !== undefined }
     this.publish()
     void this.readTracks()
+  }
+
+  /** So the browser does not clear the library when the disk fills up. */
+  private askToKeep() {
+    if (!this.store.isTemporary) void navigator.storage.persist()
   }
 
   /** Must come from a click, because the browser may ask the person. */
@@ -143,7 +150,7 @@ export class Library {
       const id = await this.addFile(file, place, async () => file)
       if (id) added.push(id)
     }
-    void navigator.storage.persist()
+    this.askToKeep()
     return added.map((id) => this.tracks.get(id)!)
   }
 

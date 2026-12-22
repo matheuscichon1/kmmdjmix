@@ -322,6 +322,9 @@ export function TrackList({ library, state, onDecks, sounding, onLoad }: Props) 
           </span>
         ))}
         {problem && <p role="alert">{problem}</p>}
+        {state.isTemporary && (
+          <p role="alert">Neste endereço nada fica salvo. Antes de fechar, baixe um backup em Ajustes.</p>
+        )}
         {state.saveFailed && (
           <p role="alert">O navegador não conseguiu salvar. Libere espaço no disco e faça um backup.</p>
         )}

@@ -14,6 +14,11 @@ import type {
 } from './protocol'
 
 const SAMPLE_RATE = 48_000
+/**
+ * The browser's default is 10 ms, which leaves too little room when the computer
+ * is briefly busy. Commands are heard a little later in exchange.
+ */
+const LATENCY_SECONDS = 0.025
 /** One second of stereo. Must fit the buffer in `crates/engine-wasm`. */
 const CHUNK_SAMPLES = SAMPLE_RATE * 2
 
@@ -29,7 +34,7 @@ export class EngineClient {
   private transfer: Promise<unknown> = Promise.resolve()
 
   static async create(): Promise<EngineClient> {
-    const context = new AudioContext({ sampleRate: SAMPLE_RATE, latencyHint: 'interactive' })
+    const context = new AudioContext({ sampleRate: SAMPLE_RATE, latencyHint: LATENCY_SECONDS })
     const [module] = await Promise.all([
       WebAssembly.compileStreaming(fetch(`${import.meta.env.BASE_URL}engine.wasm`)),
       context.audioWorklet.addModule(workletUrl),

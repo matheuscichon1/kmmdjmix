@@ -247,6 +247,19 @@ test('only one tab opens the library', async ({ page, context }) => {
   await expect(second.getByText('já está aberto em outra aba')).toBeVisible()
 })
 
+test('works where the browser forbids saving, and says so', async ({ page }) => {
+  await page.addInitScript(() => {
+    const forbid = () => Promise.reject(new DOMException('', 'SecurityError'))
+    Object.assign(navigator.locks, { request: forbid })
+    Object.assign(navigator.storage, { persist: forbid })
+  })
+  await page.reload()
+  await expect(page.getByText('Neste endereço nada fica salvo.')).toBeVisible()
+  await addFile(page, 'Lua.wav', { seconds: 10, bpm: 120 })
+  await analysed(page)
+  await expect(row(page, 'Lua')).toContainText('1')
+})
+
 test('thousands of tracks stay quick', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Ajustes' })).toBeVisible()
   await page.evaluate(async () => {

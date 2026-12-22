@@ -14,6 +14,10 @@ const SLICE: usize = 128;
 const READY_FRAMES: usize = 1024;
 /// Stretcher stages allowed per slice in real time.
 const REALTIME_STAGES: usize = 8;
+/// The usual limit while the reserve is healthy. Spreads the work evenly, so that
+/// two decks do not both do their heaviest part in the same slice.
+const STEADY_STAGES: usize = 5;
+const HEALTHY_FRAMES: usize = READY_FRAMES / 2;
 const FINE_REALTIME_STAGES: usize = 14;
 const RAMP_SECONDS: f32 = 0.005;
 /// Silence after a seek. Longer than the stretcher takes to refill (about 110 ms),
@@ -284,6 +288,7 @@ impl Deck {
         let limit = match self.mode {
             RenderMode::Offline => usize::MAX,
             RenderMode::Realtime if self.fine_steps() => FINE_REALTIME_STAGES,
+            RenderMode::Realtime if self.session.output_ready() >= HEALTHY_FRAMES => STEADY_STAGES,
             RenderMode::Realtime => REALTIME_STAGES,
         };
         let mut stages = 0;

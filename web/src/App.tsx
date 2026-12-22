@@ -8,7 +8,7 @@ import { DeckPanel } from './DeckPanel'
 import type { DeckHandle, Sounding } from './DeckPanel'
 import { Library } from './library/library'
 import { evenGain } from './library/loudness'
-import { Store } from './library/store'
+import { BrowserStore, temporaryStore } from './library/store'
 import { TrackList } from './TrackList'
 import { deckThemes } from './theme'
 import { useLibrary } from './useLibrary'
@@ -29,16 +29,26 @@ class AlreadyOpen extends Error {}
 const WAIT_FOR_OTHER_TAB_MS = 3000
 
 /** Two tabs would overwrite each other's changes, so only one may open the library. */
-async function openLibrary() {
-  await new Promise<void>((resolve, reject) => {
+const claimLibrary = () =>
+  new Promise<void>((resolve, reject) => {
     navigator.locks
       .request('kmmdjmix', { signal: AbortSignal.timeout(WAIT_FOR_OTHER_TAB_MS) }, () => {
         resolve()
         return new Promise(() => {}) // held until the page closes
       })
-      .catch(() => reject(new AlreadyOpen()))
+      .catch((error) => reject(error.name === 'TimeoutError' ? new AlreadyOpen() : error))
   })
-  return Library.open(await Store.open())
+
+async function openLibrary() {
+  try {
+    await claimLibrary()
+    return await Library.open(await BrowserStore.open())
+  } catch (error) {
+    // Some pages that embed the app may not save anything.
+    if (error instanceof DOMException && error.name === 'SecurityError')
+      return Library.open(temporaryStore)
+    throw error
+  }
 }
 
 export function App() {

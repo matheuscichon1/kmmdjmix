@@ -2,7 +2,7 @@ import { DEFAULT_SETTINGS } from './types'
 import type { Folder, Settings, Show, Track } from './types'
 
 const VERSION = 1
-type Stores = { tracks: Track; folders: Folder; shows: Show }
+export type Stores = { tracks: Track; folders: Folder; shows: Show }
 
 const done = <T>(request: IDBRequest<T>) =>
   new Promise<T>((resolve, reject) => {
@@ -10,8 +10,31 @@ const done = <T>(request: IDBRequest<T>) =>
     request.onerror = () => reject(request.error)
   })
 
-/** What stays in the browser between visits. */
-export class Store {
+/** Where the library keeps what it knows. */
+export type Store = {
+  /** Nothing outlives the page. */
+  readonly isTemporary: boolean
+  all<K extends keyof Stores>(store: K): Promise<Stores[K][]>
+  /** Saves all of them or none. */
+  put<K extends keyof Stores>(store: K, items: Stores[K][]): Promise<void>
+  remove(store: keyof Stores, ids: string[]): Promise<void>
+  settings(): Promise<Settings>
+  saveSettings(settings: Settings): Promise<void>
+}
+
+/** For pages where the browser forbids saving. The library already keeps everything in memory. */
+export const temporaryStore: Store = {
+  isTemporary: true,
+  all: async () => [],
+  put: async () => {},
+  remove: async () => {},
+  settings: async () => DEFAULT_SETTINGS,
+  saveSettings: async () => {},
+}
+
+export class BrowserStore implements Store {
+  readonly isTemporary = false
+
   static async open(name = 'kmmdjmix') {
     const request = indexedDB.open(name, VERSION)
     request.onupgradeneeded = () => {
@@ -19,7 +42,7 @@ export class Store {
       for (const store of ['tracks', 'folders', 'shows']) db.createObjectStore(store, { keyPath: 'id' })
       db.createObjectStore('settings')
     }
-    return new Store(await done(request))
+    return new BrowserStore(await done(request))
   }
 
   private constructor(private readonly db: IDBDatabase) {}
@@ -28,7 +51,6 @@ export class Store {
     return done(this.db.transaction(store).objectStore(store).getAll())
   }
 
-  /** Saves all of them or none. */
   put<K extends keyof Stores>(store: K, items: Stores[K][]): Promise<void> {
     return this.change(store, (target) => items.forEach((item) => target.put(item)))
   }

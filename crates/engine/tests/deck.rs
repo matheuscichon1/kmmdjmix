@@ -244,3 +244,14 @@ fn changing_speed_while_playing_does_not_underrun() {
     }
     assert_eq!(deck.underruns(), 0);
 }
+
+#[test]
+fn the_steady_pace_keeps_up_at_every_speed() {
+    for tempo in [0.5, 0.92, 1.0, 1.08, 1.3, 1.5] {
+        let mut deck = deck_with(&sine(440.0, 30.0), Realtime);
+        deck.set_tempo(tempo);
+        deck.play();
+        play_for(&mut deck, 10.0);
+        assert_eq!(deck.underruns(), 0, "at {tempo}");
+    }
+}
