@@ -8,11 +8,13 @@ type CueProps = {
   /** Suggestions look different until the person changes any of them. */
   suggested: boolean
   isDisabled: boolean
+  /** Then an empty pad keeps the loop. */
+  isLooping: boolean
   onPress: (slot: number) => void
   onRemove: (slot: number) => void
 }
 
-export function CuePads({ cues, suggested, isDisabled, onPress, onRemove }: CueProps) {
+export function CuePads({ cues, suggested, isDisabled, isLooping, onPress, onRemove }: CueProps) {
   return (
     <div className="pads" role="group" aria-label="Cues">
       {Array.from({ length: SLOTS }, (_, slot) => {
@@ -24,14 +26,14 @@ export function CuePads({ cues, suggested, isDisabled, onPress, onRemove }: CueP
               disabled={isDisabled}
               aria-label={
                 cue
-                  ? `Cue ${slot + 1}: ${cue.name} em ${clock(cue.position)}${suggested ? ', sugerido' : ''}`
-                  : `Marcar cue ${slot + 1} aqui`
+                  ? `${cue.length ? 'Loop' : 'Cue'} ${slot + 1}: ${cue.name} em ${clock(cue.position)}${suggested ? ', sugerido' : ''}`
+                  : isLooping ? `Guardar este loop no cue ${slot + 1}` : `Marcar cue ${slot + 1} aqui`
               }
-              title={cue ? (suggested ? 'Sugerido pelo app' : undefined) : 'Marcar um cue aqui'}
+              title={cue ? (suggested ? 'Sugerido pelo app' : undefined) : isLooping ? 'Guardar este loop' : 'Marcar um cue aqui'}
               onClick={() => onPress(slot)}
             >
               <span>{cue ? cue.name : slot + 1}</span>
-              {cue && <small>{clock(cue.position).slice(0, -2)}</small>}
+              {cue && <small>{cue.length ? '↻ ' : ''}{clock(cue.position).slice(0, -2)}</small>}
             </button>
             {cue && (
               <button

@@ -32,6 +32,11 @@ export function drawMarks(
     if (!cue) return
     const at = x(cue.position)
     context.fillStyle = CUE_COLORS[slot]
+    if (cue.length) {
+      context.globalAlpha = 0.18
+      context.fillRect(at, 0, x(cue.position + cue.length) - at, height)
+      context.globalAlpha = 1
+    }
     context.fillRect(at - devicePixelRatio, 0, 2 * devicePixelRatio, height)
     context.fillRect(at, 0, size, size)
   })

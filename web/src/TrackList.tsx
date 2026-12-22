@@ -20,6 +20,7 @@ import { neighbours, planB } from './set/propose'
 import type { DjSet } from './set/types'
 import { suggest } from './library/suggest'
 import type { Track } from './library/types'
+import { RekordboxDialog } from './rekordbox/RekordboxDialog'
 import { SettingsDialog } from './SettingsDialog'
 import { TrackEditor } from './TrackEditor'
 import { TrackTable } from './TrackTable'
@@ -28,7 +29,7 @@ import { VersionDialog } from './version/VersionDialog'
 
 type Row = Track & { reason: string }
 type View = 'all' | 'set' | DeckId
-type Open = 'check' | 'history' | 'settings'
+type Open = 'check' | 'history' | 'rekordbox' | 'settings'
 type Picker = { showDirectoryPicker(options: { id: string }): Promise<FileSystemDirectoryHandle> }
 
 const isAudio = (file: File) => file.type.startsWith('audio/') || AUDIO.test(file.name)
@@ -306,10 +307,10 @@ export function TrackList({ library, state, onDecks, sounding, onLoad, set, onAd
         <TextInput
           label="Buscar música"
           isLabelHidden
-          placeholder="Buscar título, artista ou tag"
+          placeholder="Título, artista ou tag"
           startIcon="search"
           hasClear
-          width={250}
+          width={180}
           value={search}
           onChange={setSearch}
         />
@@ -342,6 +343,9 @@ export function TrackList({ library, state, onDecks, sounding, onLoad, set, onAd
         <span className="spacer" />
         <Button label="Conferir" isDisabled={tracks.length === 0} onClick={() => setOpen('check')} />
         <Button label={show ? `Show: ${show.place}` : 'Shows'} onClick={() => setOpen('history')} />
+        <Button label="Levar para o rekordbox" isDisabled={tracks.length === 0} onClick={() => setOpen('rekordbox')}>
+          rekordbox
+        </Button>
         <Button label="Ajustes" onClick={() => setOpen('settings')} />
       </div>
       <div className="library-status">
@@ -397,6 +401,9 @@ export function TrackList({ library, state, onDecks, sounding, onLoad, set, onAd
       )}
       {open === 'history' && (
         <HistoryDialog state={state} library={library} onClose={() => setOpen(undefined)} />
+      )}
+      {open === 'rekordbox' && (
+        <RekordboxDialog state={state} library={library} set={set} onClose={() => setOpen(undefined)} />
       )}
       {open === 'settings' && (
         <SettingsDialog state={state} library={library} onClose={() => setOpen(undefined)} />

@@ -117,7 +117,12 @@ export function describe(version: Version, source: Track) {
     key: source.key === null ? null : shiftKey(source.key, version.semitones),
     cues: source.cues?.map((cue) => {
       const place = cue && placeOf(version.pieces, cue.position)
-      return cue && place !== null ? { ...cue, position: place / tempo } : null
+      if (!cue || place === null) return null
+      const { name, position, length } = cue
+      // A loop that was cut in two is only a cue.
+      const last = length && placeOf(version.pieces, position + length - 0.01)
+      const isWhole = last && length && Math.abs(last - place - length + 0.01) < 0.001
+      return { name, position: place / tempo, ...(isWhole ? { length: length / tempo } : {}) }
     }),
   }
 }

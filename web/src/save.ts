@@ -28,11 +28,11 @@ export async function saveFile(content: Blob, name: string): Promise<string> {
   try {
     const downloads = await page.use('downloads')
     if (!downloads) return BLOCKED
-    // Such pages do not save WAV files by themselves.
-    const isSound = name.endsWith('.wav')
+    // Such pages do not save these files by themselves.
+    const isRefused = /\.(wav|xml)$/.test(name)
     await downloads.save({
-      filename: isSound ? name.replace(/wav$/, 'zip') : name,
-      data: isSound ? await zip(content, name) : content,
+      filename: isRefused ? name.replace(/\w+$/, 'zip') : name,
+      data: isRefused ? await zip(content, name) : content,
     })
     return ''
   } catch (error) {

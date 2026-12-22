@@ -56,10 +56,17 @@ export type Played = { track: string; title: string; artist: string; at: number 
 export type Show = { id: string; place: string; startedAt: number; endedAt: number | null; played: Played[] }
 
 /** The octave tempos are shown in, as its lower end. */
-export type Settings = { lowestBpm: number; evenVolume: boolean; backedUpAt: number | null; changedAt: number | null }
+export type Settings = { lowestBpm: number; evenVolume: boolean; backedUpAt: number | null; changedAt: number | null
+  /** Where folders are on this computer, by id. The browser does not tell. */
+  paths: Record<string, string>
+  /** Milliseconds that MP3 files start later in rekordbox than here. */
+  mp3Shift: number
+}
 export const DEFAULT_SETTINGS: Settings = {
   lowestBpm: 85,
   evenVolume: true,
   backedUpAt: null,
   changedAt: null,
+  paths: {},
+  mp3Shift: 0,
 }

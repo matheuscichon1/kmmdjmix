@@ -39,6 +39,14 @@ test('knows bars, cues, key and length of the version', () => {
   expect(firstBar({ ...version, pieces: [{ from: 32.5, to: 100 }] }, track)).toBe(0)
 })
 
+test('keeps loops that were not cut', () => {
+  const looped = { ...track, cues: [{ name: 'Volta', position: 40.5, length: 8 }] }
+  const loopIn = (pieces: { from: number; to: number }[]) =>
+    describe({ ...newVersion(looped), pieces, bpm: 60 }, looped).cues![0]
+  expect(loopIn(cut(whole, 0, 10.5))).toEqual({ name: 'Volta', position: 60, length: 16 })
+  expect(loopIn(cut(whole, 44.5, 46.5))).toEqual({ name: 'Volta', position: 81 })
+})
+
 test('joins without a click, and fades', () => {
   const rate = 1000
   // Goes up by one per frame, so every sample says where it came from.

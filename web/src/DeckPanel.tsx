@@ -164,9 +164,15 @@ export function DeckPanel({ ref, id, client, isGuarded, track, onFile, onOpen, o
     if (!track || !loaded) return
     setMessage(undefined)
     const cue = cues[slot]
-    if (cue) void client.send({ type: 'jump', deck: id, seconds: cue.position })
-    else {
-      const next = { name: `Cue ${slot + 1}`, position: atNearestBeat(position, grid) }
+    const active = state!.loop
+    if (cue) {
+      const { position: from, length } = cue
+      void client.send({ type: 'jump', deck: id, seconds: from })
+      if (length) void client.send({ type: 'loop', deck: id, from, to: from + length })
+    } else {
+      const next = active
+        ? { name: `Loop ${slot + 1}`, position: active.from, length: active.to - active.from }
+        : { name: `Cue ${slot + 1}`, position: atNearestBeat(position, grid) }
       onEdit(track.id, { cues: putCue(cues, slot, next) })
     }
   }
@@ -356,6 +362,7 @@ export function DeckPanel({ ref, id, client, isGuarded, track, onFile, onOpen, o
         cues={cues}
         suggested={!ownCues}
         isDisabled={!loaded}
+        isLooping={!!state?.loop}
         onPress={pressCue}
         onRemove={(slot) => track && onEdit(track.id, { cues: putCue(cues, slot, null) })}
       />

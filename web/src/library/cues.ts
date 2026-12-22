@@ -2,8 +2,8 @@ import type { Grid } from '../audio/protocol'
 import { POINTS_PER_SECOND } from '../audio/waveform'
 import type { Waveform } from '../audio/waveform'
 
-/** `position` is in seconds. */
-export type Cue = { position: number; name: string }
+/** In seconds. One with a length is a loop. */
+export type Cue = { position: number; name: string; length?: number }
 /** By slot. An empty slot is null, or beyond the end. */
 export type Cues = (Cue | null)[]
 

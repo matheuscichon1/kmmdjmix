@@ -37,7 +37,7 @@ export function readBackup(text: string): Backup | null {
 const isNumberOrNull = (value: unknown) => value === null || Number.isFinite(value)
 
 const isCue = (cue: Cues[number]) =>
-  cue === null || (Number.isFinite(cue?.position) && typeof cue?.name === 'string')
+  cue === null || (Number.isFinite(cue?.position) && typeof cue?.name === 'string' && (cue.length === undefined || cue.length > 0))
 
 const isVersion = (value: Partial<Version> | null) =>
   typeof value?.source === 'string' &&
