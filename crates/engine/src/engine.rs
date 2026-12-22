@@ -1,9 +1,6 @@
 use crate::deck::{Deck, Grid, RenderMode, MAX_TEMPO, MIN_TEMPO};
 use std::f32::consts::FRAC_PI_4;
 
-/// Time between a sync and the synced deck being heard again. Must exceed the
-/// time a deck needs to refill after a seek (about 110 ms).
-const SYNC_LEAD_SECONDS: f64 = 0.15;
 const RAMP_SECONDS: f32 = 0.005;
 const DEFAULT_GAIN: f32 = 0.7;
 const BLOCK: usize = 128;
@@ -51,7 +48,6 @@ pub enum CommandError {
 
 /// Two decks and the mix between them.
 pub struct Engine {
-    sample_rate: f64,
     decks: [Deck; 2],
     gains: [f32; 2],
     crossfader: f32,
@@ -63,7 +59,6 @@ pub struct Engine {
 impl Engine {
     pub fn new(sample_rate: u32, mode: RenderMode) -> Engine {
         let mut engine = Engine {
-            sample_rate: sample_rate as f64,
             decks: [Deck::new(sample_rate, mode), Deck::new(sample_rate, mode)],
             gains: [DEFAULT_GAIN; 2],
             crossfader: 0.0,
@@ -117,12 +112,13 @@ impl Engine {
             return Err(CommandError::OutOfRange);
         }
 
-        let lead = (SYNC_LEAD_SECONDS * self.sample_rate) as usize;
-        let phase = (leader.position_after(lead) - target.first_beat) * target.bpm / 60.0;
         let both_playing = follower.is_playing() && leader.is_playing();
-        let deck = self.deck_mut(id);
-        deck.set_tempo(tempo);
+        self.deck_mut(id).set_tempo(tempo);
         if both_playing {
+            let lead = self.deck(id).refill_frames();
+            let leader_at = self.deck(id.other()).position_after(lead);
+            let phase = (leader_at - target.first_beat) * target.bpm / 60.0;
+            let deck = self.deck_mut(id);
             // The point nearest to where the deck would be, on the leader's phase.
             let beat = (deck.position_after(lead) - own.first_beat) * own.bpm / 60.0;
             let aligned = phase + (beat - phase).round();
@@ -131,7 +127,7 @@ impl Engine {
             if seconds < 0.0 {
                 seconds += period;
             }
-            deck.seek_after(seconds, lead);
+            deck.seek(seconds);
         }
         Ok(())
     }

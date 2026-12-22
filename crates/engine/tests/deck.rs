@@ -162,3 +162,59 @@ fn new_track_replaces_old() {
     deck.play();
     assert_near(dominant_hz(&play_for(&mut deck, 3.0)), 880.0, 2.0);
 }
+
+/// Lets a paused deck settle, so nothing about the change is still pending.
+fn change_while_paused(deck: &mut Deck) {
+    play_for(deck, 0.5);
+    deck.set_tempo(1.08);
+    deck.set_key_lock(false);
+    play_for(deck, 0.1);
+}
+
+fn assert_plays_faster_and_higher(deck: &mut Deck) {
+    let start = deck.position();
+    deck.play();
+    assert_near(dominant_hz(&play_for(deck, 4.0)), 475.2, 2.0);
+    assert_near(deck.position() - start, 4.0 * 1.08, 0.15);
+}
+
+#[test]
+fn changes_made_while_paused_survive_a_seek() {
+    let mut deck = deck_with(&sine(440.0, 20.0), Realtime);
+    change_while_paused(&mut deck);
+    deck.seek(5.0);
+    assert_plays_faster_and_higher(&mut deck);
+}
+
+#[test]
+fn changes_made_while_paused_survive_a_new_track() {
+    let mut deck = deck_with(&sine(880.0, 20.0), Realtime);
+    change_while_paused(&mut deck);
+    load(&mut deck, &sine(440.0, 20.0));
+    assert_plays_faster_and_higher(&mut deck);
+}
+
+#[test]
+fn play_at_the_end_starts_over() {
+    let mut deck = deck_with(&sine(440.0, 1.0), Realtime);
+    deck.play();
+    play_for(&mut deck, 2.0);
+    assert!(!deck.is_playing());
+    deck.play();
+    let out = play_for(&mut deck, 0.5);
+    assert!(deck.is_playing());
+    assert!(deck.position() < 0.6);
+    assert!(rms(&out[out.len() / 2..]) > 0.2);
+}
+
+#[test]
+fn an_octave_up_does_not_underrun() {
+    for tempo in [0.96, 0.92] {
+        let mut deck = deck_with(&sine(440.0, 20.0), Realtime);
+        deck.set_tempo(tempo);
+        deck.set_semitones(12.0);
+        deck.play();
+        play_for(&mut deck, 10.0);
+        assert_eq!(deck.underruns(), 0, "at {tempo}");
+    }
+}

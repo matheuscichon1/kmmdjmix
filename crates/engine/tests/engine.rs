@@ -240,3 +240,27 @@ fn nonsense_mixer_values_are_ignored() {
     engine.apply(SetGain(A, f32::NAN)).unwrap();
     assert!(play(&mut engine, 1.0).iter().all(|s| s.is_finite()));
 }
+
+#[test]
+fn sync_aligns_at_extreme_pitch() {
+    let mut engine = two_grids(20.0);
+    engine.apply(SetSemitones(B, 12.0)).unwrap();
+    engine.apply(SetTempo(A, 0.8)).unwrap();
+    play(&mut engine, 1.0);
+    engine.apply(Sync(B)).unwrap();
+    play(&mut engine, 1.0);
+    let worst = worst_misalignment(&play(&mut engine, 4.0));
+    // An octave up, the stretcher itself moves beats by a few milliseconds.
+    assert!(worst < 0.010, "{worst}");
+}
+
+#[test]
+fn sync_right_after_the_leader_seeks_still_aligns() {
+    let mut engine = two_grids(20.0);
+    engine.apply(Seek(A, 6.2)).unwrap();
+    play(&mut engine, 0.02);
+    engine.apply(Sync(B)).unwrap();
+    play(&mut engine, 1.0);
+    let worst = worst_misalignment(&play(&mut engine, 4.0));
+    assert!(worst < 0.005, "{worst}");
+}

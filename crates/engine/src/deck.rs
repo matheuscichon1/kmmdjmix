@@ -14,7 +14,15 @@ const SLICE: usize = 128;
 const READY_FRAMES: usize = 1024;
 /// Stretcher stages allowed per slice in real time.
 const REALTIME_STAGES: usize = 8;
+const FINE_REALTIME_STAGES: usize = 14;
 const RAMP_SECONDS: f32 = 0.005;
+/// Silence after a seek. Longer than the stretcher takes to refill (about 110 ms),
+/// so that the moment a deck is heard again is known in advance.
+const REFILL_SECONDS: f64 = 0.15;
+/// Above this pitch-to-tempo ratio the stretcher works in smaller steps and
+/// needs more of them, both to keep up and to refill.
+const FINE_STEP_RATIO: f64 = 2.0;
+const FINE_REFILL_SECONDS: f64 = 0.25;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RenderMode {
@@ -45,7 +53,7 @@ pub struct Deck {
     semitones: f64,
     parameters_changed: bool,
     grid: Option<Grid>,
-    /// Frames of silence left before a scheduled entry.
+    /// Frames left before audio may be heard again after a seek.
     hold: usize,
     /// The stretcher is refilling after a seek; silence is expected.
     priming: bool,
@@ -116,8 +124,12 @@ impl Deck {
         self.loaded
     }
 
+    /// Starts over when the track has ended.
     pub fn play(&mut self) {
-        if self.loaded && !self.playing && self.position() < self.duration() {
+        if self.loaded && !self.playing {
+            if self.position() >= self.duration() {
+                self.seek(0.0);
+            }
             self.playing = true;
             self.ramp.restart();
         }
@@ -134,28 +146,36 @@ impl Deck {
         self.playing
     }
 
-    /// Moves to `seconds`, limited to the track.
+    /// Moves to `seconds`, limited to the track. A playing deck is heard from
+    /// there after `refill_frames`.
     pub fn seek(&mut self, seconds: f64) {
         let frame = (seconds * self.sample_rate).round() as i64; // NaN becomes 0
         let frame = frame.clamp(0, self.frames() as i64) as u64;
         self.ramp.restart();
-        self.hold = 0;
+        // While paused there is nothing to line up with: play starts when ready.
+        self.hold = if self.playing {
+            self.refill_frames()
+        } else {
+            0
+        };
         self.priming = true;
+        // A restart drops queued changes and lands using the parameters already in
+        // force. So put the current ones in force, then land. The session applies
+        // them before asking for audio.
         self.restart_session(frame);
-        if self.parameters_changed {
-            // A seek lands using the parameters already in force, so put the new
-            // ones in force first. The session applies them before asking for audio.
-            self.schedule_parameters();
-            self.session.advance(1);
-            self.restart_session(frame);
-        }
+        self.schedule_parameters();
+        self.session.advance(1);
+        self.restart_session(frame);
     }
 
-    /// Seeks, then waits so that `seconds` is heard exactly `delay` frames from
-    /// now. Needs enough delay for the stretcher to refill, about 110 ms.
-    pub(crate) fn seek_after(&mut self, seconds: f64, delay: usize) {
-        self.seek(seconds);
-        self.hold = delay;
+    /// Frames between a seek and the deck being heard again.
+    pub(crate) fn refill_frames(&self) -> usize {
+        let seconds = if self.fine_steps() {
+            FINE_REFILL_SECONDS
+        } else {
+            REFILL_SECONDS
+        };
+        (seconds * self.sample_rate) as usize
     }
 
     /// Where a playing deck will be `frames` from now.
@@ -228,10 +248,10 @@ impl Deck {
         if self.loaded {
             self.prepare_ahead();
         }
-        let (mut start, mut live) = (0, 0);
+        let start = self.hold.min(out.len() / 2);
+        self.hold -= start;
+        let mut live = 0;
         if self.playing {
-            start = self.hold.min(out.len() / 2);
-            self.hold -= start;
             live = self.take_output(&mut out[start * 2..]);
             if start + live < out.len() / 2 && !self.priming {
                 self.underruns = self.underruns.saturating_add(1);
@@ -260,10 +280,13 @@ impl Deck {
         if self.parameters_changed {
             self.schedule_parameters();
         }
+        let limit = match self.mode {
+            RenderMode::Offline => usize::MAX,
+            RenderMode::Realtime if self.fine_steps() => FINE_REALTIME_STAGES,
+            RenderMode::Realtime => REALTIME_STAGES,
+        };
         let mut stages = 0;
-        while self.session.output_ready() < READY_FRAMES
-            && (self.mode == RenderMode::Offline || stages < REALTIME_STAGES)
-        {
+        while self.session.output_ready() < READY_FRAMES && stages < limit {
             let report = self.session.advance(1);
             while self.session.next_applied().is_some() {}
             match report.status {
@@ -292,10 +315,18 @@ impl Deck {
             .is_ok()
     }
 
-    fn schedule_parameters(&mut self) {
+    fn fine_steps(&self) -> bool {
+        self.pitch() / self.tempo > FINE_STEP_RATIO
+    }
+
+    fn pitch(&self) -> f64 {
         let follow = if self.key_lock { 1.0 } else { self.tempo };
-        let pitch = follow * 2f64.powf(self.semitones / 12.0);
-        let (Ok(tempo), Ok(pitch)) = (TempoRate::new(self.tempo), PitchRatio::new(pitch)) else {
+        follow * 2f64.powf(self.semitones / 12.0)
+    }
+
+    fn schedule_parameters(&mut self) {
+        let (Ok(tempo), Ok(pitch)) = (TempoRate::new(self.tempo), PitchRatio::new(self.pitch()))
+        else {
             return;
         };
         // PreserveDuration keeps the tempo exact. The default rounds it, and two
