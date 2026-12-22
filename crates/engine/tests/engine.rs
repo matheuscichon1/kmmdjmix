@@ -264,3 +264,18 @@ fn sync_right_after_the_leader_seeks_still_aligns() {
     let worst = worst_misalignment(&play(&mut engine, 4.0));
     assert!(worst < 0.005, "{worst}");
 }
+
+#[test]
+fn a_quiet_track_can_be_raised() {
+    let level = |gain: f32| {
+        let mut engine = Engine::new(SR, Realtime);
+        let quiet: Vec<f32> = sine(440.0, 4.0).iter().map(|x| x * 0.05).collect();
+        load(engine.deck_mut(A), &quiet);
+        for command in [SetGain(A, gain), SetCrossfader(-1.0), Play(A)] {
+            engine.apply(command).unwrap();
+        }
+        rms(&play(&mut engine, 2.0)[SR as usize..])
+    };
+    let raised = level(2.0) / level(1.0);
+    assert!((raised - 2.0).abs() < 0.05, "{raised}");
+}

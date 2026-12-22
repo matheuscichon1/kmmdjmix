@@ -218,3 +218,29 @@ fn an_octave_up_does_not_underrun() {
         assert_eq!(deck.underruns(), 0, "at {tempo}");
     }
 }
+
+#[test]
+fn playing_right_after_loading_does_not_underrun() {
+    for tempo in [0.92, 1.0, 1.08, 1.5] {
+        for wait in 0..12 {
+            let mut deck = deck_with(&sine(440.0, 20.0), Realtime);
+            play_for(&mut deck, wait as f64 * BLOCK as f64 / SR as f64);
+            deck.set_tempo(tempo);
+            play_for(&mut deck, (wait % 3) as f64 * BLOCK as f64 / SR as f64);
+            deck.play();
+            play_for(&mut deck, 1.0);
+            assert_eq!(deck.underruns(), 0, "at {tempo} after {wait} blocks");
+        }
+    }
+}
+
+#[test]
+fn changing_speed_while_playing_does_not_underrun() {
+    let mut deck = deck_with(&sine(440.0, 30.0), Realtime);
+    deck.play();
+    for step in 0..200 {
+        deck.set_tempo(1.0 + 0.08 * (step as f64 / 7.0).sin());
+        play_for(&mut deck, 0.05);
+    }
+    assert_eq!(deck.underruns(), 0);
+}

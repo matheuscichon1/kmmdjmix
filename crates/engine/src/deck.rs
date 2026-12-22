@@ -251,12 +251,13 @@ impl Deck {
         let start = self.hold.min(out.len() / 2);
         self.hold -= start;
         let mut live = 0;
-        if self.playing {
+        // Starting with less than a full reserve would run dry moments later.
+        self.priming &= self.session.output_ready() < READY_FRAMES;
+        if self.playing && !self.priming {
             live = self.take_output(&mut out[start * 2..]);
-            if start + live < out.len() / 2 && !self.priming {
+            if start + live < out.len() / 2 {
                 self.underruns = self.underruns.saturating_add(1);
             }
-            self.priming &= live == 0;
             if self.position() >= self.duration() {
                 self.playing = false;
             }

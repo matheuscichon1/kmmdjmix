@@ -2,6 +2,8 @@ use crate::deck::{Deck, Grid, RenderMode, MAX_TEMPO, MIN_TEMPO};
 use std::f32::consts::FRAC_PI_4;
 
 const RAMP_SECONDS: f32 = 0.005;
+/// Room for bringing quiet tracks up to the level of the others (12 dB).
+const MAX_GAIN: f32 = 4.0;
 const DEFAULT_GAIN: f32 = 0.7;
 const BLOCK: usize = 128;
 
@@ -94,7 +96,7 @@ impl Engine {
             }
             Command::Sync(id) => return self.sync(id),
             Command::SetGain(id, gain) if gain.is_finite() => {
-                self.gains[id as usize] = gain.clamp(0.0, 1.0);
+                self.gains[id as usize] = gain.clamp(0.0, MAX_GAIN);
             }
             Command::SetCrossfader(x) if x.is_finite() => self.crossfader = x.clamp(-1.0, 1.0),
             Command::SetGain(..) | Command::SetCrossfader(_) => {}
