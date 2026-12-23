@@ -5,7 +5,7 @@ name: Windows
 on:
   workflow_dispatch:
   push:
-    paths: ['desktop/**', '.github/workflows/windows.yml']
+    paths: ['desktop/**', 'web/src/UpdateNotice.tsx', '.github/workflows/windows.yml']
 
 permissions:
   contents: write

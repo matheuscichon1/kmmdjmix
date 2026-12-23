@@ -44,10 +44,10 @@ export function UpdateNotice({ client }: { client: EngineClient }) {
               {phase === 'ready' && <p>O programa fecha, instala e abre de novo.</p>}
             </div>
             <div className="form-row">
-              {phase === 'available' && <Button label="Baixar" variant="primary" onClick={program.download} />}
-              {phase === 'failed' && <Button label="Tentar de novo" variant="primary" onClick={program.download} />}
+              {phase === 'available' && <Button label="Baixar" variant="primary" onClick={() => program.download()} />}
+              {phase === 'failed' && <Button label="Tentar de novo" variant="primary" onClick={() => program.download()} />}
               {phase === 'ready' && (
-                <Button label="Reiniciar e instalar" variant="primary" onClick={program.install} />
+                <Button label="Reiniciar e instalar" variant="primary" onClick={() => program.install()} />
               )}
               <Button label={phase === 'downloading' ? 'Continuar usando o app' : 'Agora não'} onClick={close} />
             </div>

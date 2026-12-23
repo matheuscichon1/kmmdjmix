@@ -17,8 +17,9 @@ test.beforeEach(async ({ page }) => {
         fake.tell = listener
         listener({ phase: 'none' })
       },
-      download: () => fake.asked.push('download'),
-      install: () => fake.asked.push('install'),
+      // The real bridge refuses what it cannot copy, such as a click event.
+      download: (...given: unknown[]) => (structuredClone(given), fake.asked.push('download')),
+      install: (...given: unknown[]) => (structuredClone(given), fake.asked.push('install')),
     }
   })
   await page.goto('/')
