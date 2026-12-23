@@ -15,7 +15,7 @@ const { _electron } = createRequire(new URL('../web/package.json', import.meta.u
 const { KMM_APP: program, KMM_NEXT: next, KMM_NEXT_VERSION: version } = process.env
 const shell = (command) => execFileSync('powershell', ['-NoProfile', '-Command', command]).toString().trim()
 
-test('finds a newer version, installs it when asked, and opens again', { timeout: 300_000 }, async () => {
+test('finds a newer version, installs it when asked, and opens again', { timeout: 300_000 }, async (t) => {
   const server = createServer((request, response) => {
     const file = join(next, basename(new URL(request.url, 'http://x').pathname))
     if (!existsSync(file)) return response.writeHead(404).end()
@@ -23,17 +23,26 @@ test('finds a newer version, installs it when asked, and opens again', { timeout
     createReadStream(file).pipe(response)
   })
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => {
+    server.closeAllConnections()
+    server.close()
+    shell('Stop-Process -Name kmmdjmix -Force -ErrorAction SilentlyContinue; exit 0')
+  })
   await writeFile(
     join(dirname(program), 'resources', 'app-update.yml'),
     `provider: generic\nurl: http://127.0.0.1:${server.address().port}\nupdaterCacheDirName: kmmdjmix-updater\n`,
   )
   const data = await mkdtemp(join(tmpdir(), 'kmm-'))
   const app = await _electron.launch({ executablePath: program, args: [`--user-data-dir=${data}`, '--no-sandbox'] })
+  for (const stream of [app.process().stdout, app.process().stderr])
+    stream.on('data', (text) => console.log(`program: ${String(text).trim()}`))
   const page = await app.firstWindow()
   await page.getByRole('button', { name: `Versão ${version} disponível` }).click({ timeout: 60_000 })
   await page.getByRole('button', { name: 'Baixar' }).click()
-  const closed = app.waitForEvent('close')
-  await page.getByRole('button', { name: 'Reiniciar e instalar' }).click({ timeout: 120_000 })
+  const install = page.getByRole('button', { name: 'Reiniciar e instalar' })
+  await install.waitFor({ timeout: 120_000 })
+  const closed = app.waitForEvent('close', { timeout: 60_000 })
+  await install.click()
   await closed
 
   let found = ''
@@ -48,6 +57,4 @@ test('finds a newer version, installs it when asked, and opens again', { timeout
     isOpen = Number(shell('@(Get-Process kmmdjmix -ErrorAction SilentlyContinue).Count')) > 0
   }
   assert.ok(isOpen, 'the program did not open again')
-  shell('Stop-Process -Name kmmdjmix -Force')
-  server.close()
 })

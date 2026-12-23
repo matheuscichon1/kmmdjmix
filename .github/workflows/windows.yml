@@ -56,7 +56,8 @@ jobs:
         run: npx electron-builder --win nsis --publish never -c.extraMetadata.version=99.0.0 -c.directories.output=dist-next
         working-directory: desktop
       - name: Test a real update
-        run: node --test update.test.js
+        run: node --test --test-reporter=spec update.test.js
+        timeout-minutes: 8
         working-directory: desktop
         env:
           KMM_NEXT: ${{ github.workspace }}\desktop\dist-next
