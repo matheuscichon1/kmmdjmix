@@ -149,6 +149,35 @@ test('on stage, the lock lets go of a playing deck that nobody hears', async ({ 
   await expect(button(page, 'A', 'Tocar')).toBeVisible()
 })
 
+test('on stage, a notebook screen shows several tracks of the list at once', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 })
+  await page.getByRole('button', { name: 'Modo palco' }).click()
+  const rows = (await page.locator('.rows').boundingBox())!
+  const [header, row] = [32, 36]
+  expect(rows.height).toBeGreaterThanOrEqual(header + 5 * row)
+  expect(rows.y + rows.height).toBeLessThanOrEqual(768)
+  const faders = (await page.getByRole('region', { name: 'Mixer' }).boundingBox())!
+  expect(faders.y + faders.height).toBeLessThanOrEqual(rows.y)
+})
+
+test('a cue gets another name, and keeps it', async ({ page }) => {
+  await withGrid(page, 'A', 'faixa')
+  await button(page, 'A', 'Marcar cue 3 aqui').click()
+  const field = deck(page, 'A').getByRole('textbox', { name: 'Nome do cue 3' })
+  await button(page, 'A', /^Cue 3: Cue 3/).click({ button: 'right' })
+  await expect(field).toBeFocused()
+  await field.fill('Vocal')
+  await field.press('Escape')
+  await button(page, 'A', /^Cue 3: Cue 3/).press('F2')
+  await field.fill('  Refrão ')
+  await field.press('Enter')
+  await expect(button(page, 'A', /^Cue 3: Refrão em/)).toBeVisible()
+  await button(page, 'A', /^Cue 3: Refrão em/).press('F2')
+  await field.fill(' ')
+  await field.press('Enter')
+  await expect(button(page, 'A', /^Cue 3: Refrão em/)).toBeVisible()
+})
+
 test('records the mix with its tracklist', async ({ page }) => {
   test.setTimeout(90_000)
   await choose(page, 'A', 'primeira', { seconds: 60 })

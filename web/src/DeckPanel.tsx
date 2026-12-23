@@ -419,6 +419,10 @@ export function DeckPanel({ ref, id, client, isGuarded, track, onFile, onFind, o
         isDisabled={!loaded}
         isLooping={!!state?.loop}
         onPress={pressCue}
+        onRename={(slot, name) => {
+          const cue = cues[slot]
+          if (track && cue) onEdit(track.id, { cues: putCue(cues, slot, { ...cue, name }) })
+        }}
         onRemove={(slot) => track && onEdit(track.id, { cues: putCue(cues, slot, null) })}
       />
       <div className="strips">

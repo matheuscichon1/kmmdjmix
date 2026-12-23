@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { Grid } from './audio/protocol'
 import { clock } from './format'
 import { SLOTS } from './library/cues'
@@ -11,14 +12,38 @@ type CueProps = {
   /** Then an empty pad keeps the loop. */
   isLooping: boolean
   onPress: (slot: number) => void
+  onRename: (slot: number, name: string) => void
   onRemove: (slot: number) => void
 }
 
-export function CuePads({ cues, suggested, isDisabled, isLooping, onPress, onRemove }: CueProps) {
+export function CuePads({ cues, suggested, isDisabled, isLooping, onPress, onRename, onRemove }: CueProps) {
+  const [naming, setNaming] = useState<number>()
   return (
     <div className="pads" role="group" aria-label="Cues">
       {Array.from({ length: SLOTS }, (_, slot) => {
         const cue = cues[slot]
+        if (cue && naming === slot)
+          return (
+            <div key={slot} className="pad" data-slot={slot} data-filled="">
+              <input
+                className="pad-name"
+                aria-label={`Nome do cue ${slot + 1}`}
+                autoFocus
+                maxLength={24}
+                defaultValue={cue.name}
+                onFocus={(event) => event.target.select()}
+                onKeyDown={({ key, currentTarget }) => {
+                  if (key === 'Escape') currentTarget.value = cue.name
+                  if (key === 'Escape' || key === 'Enter') currentTarget.blur()
+                }}
+                onBlur={({ target }) => {
+                  const name = target.value.trim()
+                  if (name && name !== cue.name) onRename(slot, name)
+                  setNaming(undefined)
+                }}
+              />
+            </div>
+          )
         return (
           <div key={slot} className="pad" data-slot={slot} data-filled={cue ? '' : undefined}>
             <button
@@ -29,8 +54,15 @@ export function CuePads({ cues, suggested, isDisabled, isLooping, onPress, onRem
                   ? `${cue.length ? 'Loop' : 'Cue'} ${slot + 1}: ${cue.name} em ${clock(cue.position)}${suggested ? ', sugerido' : ''}`
                   : isLooping ? `Guardar este loop no cue ${slot + 1}` : `Marcar cue ${slot + 1} aqui`
               }
-              title={cue ? (suggested ? 'Sugerido pelo app' : undefined) : isLooping ? 'Guardar este loop' : 'Marcar um cue aqui'}
+              title={cue ? `${cue.name}${suggested ? ', sugerido pelo app' : ''}. Botão direito ou F2 muda o nome.` : isLooping ? 'Guardar este loop' : 'Marcar um cue aqui'}
               onClick={() => onPress(slot)}
+              onContextMenu={(event) => {
+                event.preventDefault()
+                if (cue) setNaming(slot)
+              }}
+              onKeyDown={({ key }) => {
+                if (key === 'F2' && cue) setNaming(slot)
+              }}
             >
               <span>{cue ? cue.name : slot + 1}</span>
               {cue && <small>{cue.length ? '↻ ' : ''}{clock(cue.position).slice(0, -2)}</small>}

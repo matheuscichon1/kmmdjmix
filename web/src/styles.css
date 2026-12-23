@@ -93,6 +93,10 @@ body { margin: 0; background: #0b0b0c; color: #f2f2f3; }
   position: absolute; top: 0; right: 0; width: 20px; height: 20px; padding: 0;
   border: 0; font: inherit; line-height: 1; color: #0b0b0c; background: none; opacity: 0; cursor: pointer;
 }
+.pad-name {
+  box-sizing: border-box; width: 100%; height: 100%; min-height: 38px; padding: 0 6px;
+  border: 0; border-radius: 2px; font: inherit; font-size: 0.75rem; font-weight: 600; color: #0b0b0c; background: #f2f2f3;
+}
 .pad:hover .pad-remove, .pad-remove:focus-visible { opacity: 1; }
 
 .strips { display: grid; grid-template-columns: 1fr auto; align-items: center; justify-items: start; gap: 6px 12px; }
@@ -114,7 +118,7 @@ body { margin: 0; background: #0b0b0c; color: #f2f2f3; }
   outline: 2px solid var(--color-text-primary); outline-offset: 1px;
 }
 
-.knob { display: grid; justify-items: center; font-size: 0.75rem; color: var(--color-text-secondary); }
+.knob { user-select: none; display: grid; justify-items: center; font-size: 0.75rem; color: var(--color-text-secondary); }
 .knob [role='slider'] { display: grid; border-radius: 50%; cursor: ns-resize; touch-action: none; }
 .knob path { fill: none; stroke-width: 3; }
 .knob line { stroke: var(--color-text-primary); stroke-width: 3; stroke-linecap: round; }
@@ -244,6 +248,25 @@ kbd { display: inline-block; min-width: 14px; margin-right: 4px; padding: 2px 6p
 .on-stage .chip, .on-stage .strip select { height: 40px; min-width: 36px; font-size: 1rem; }
 .on-stage .foot, .on-stage .transport > :nth-child(n + 3) { display: none; }
 .on-stage .foot:has([role='alert'] > *) { display: block; }
+
+/* Notebooks: the list needs the height more than the faders do. */
+@media (max-height: 900px) and (min-width: 1001px) {
+  .deck { gap: 8px; padding-block: 8px; }
+  .moving-box { min-height: 100px; }
+  .pitch .astryx-slider-control[data-orientation='vertical'] { height: 68px; }
+  .mixer { gap: 8px; padding-block: 8px; }
+  .channel .astryx-slider-control[data-orientation='vertical'] { height: 150px; }
+  .meter { min-height: 150px; }
+  .channel .knob svg { width: 32px; height: 32px; }
+  .library-bar { padding-block: 6px 4px; }
+  .library-status { min-height: 24px; padding-bottom: 4px; }
+  .on-stage .track { font-size: 1.25rem; }
+  .on-stage .elapsed, .on-stage .bpm { font-size: 2rem; }
+  .on-stage .letter { font-size: 2.75rem; }
+  .on-stage .deck header { row-gap: 0; }
+  .on-stage .pad > button:first-child { height: 48px; }
+  .on-stage .chip, .on-stage .strip select { height: 36px; }
+}
 
 @media (max-width: 1000px) {
   .desk { height: auto; }
