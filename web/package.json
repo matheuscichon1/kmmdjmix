@@ -10,8 +10,8 @@
     "typecheck": "tsc",
     "test": "vitest run src",
     "e2e": "npm run build:wasm && playwright test --grep-invert \"@soak|@show\"",
-    "e2e:soak": "npm run build:wasm && playwright test --grep @soak"
-    "e2e:show": "npm run build:wasm && playwright test --grep @show",
+    "e2e:soak": "npm run build:wasm && playwright test --grep @soak",
+    "e2e:show": "npm run build:wasm && playwright test --grep @show"
   },
   "dependencies": {
     "@astryxdesign/core": "^0.7.32",
