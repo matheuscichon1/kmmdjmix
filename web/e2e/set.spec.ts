@@ -58,6 +58,21 @@ test('a set is ordered, undone and kept', async ({ page }) => {
   expect(await names(page)).toEqual(['um', 'três'])
   await view(page).getByLabel('Nome do set').fill('Sábado')
   await view(page).getByLabel('Nome do set').press('Enter')
+  // No one reloads in the same instant, before the browser has written it down.
+  const kept = () =>
+    page.evaluate(async () => {
+      const db = await new Promise<IDBDatabase>((resolve) => {
+        const request = indexedDB.open('kmmdjmix')
+        request.onsuccess = () => resolve(request.result)
+      })
+      const sets = await new Promise<{ name: string }[]>((resolve) => {
+        const request = db.transaction('sets').objectStore('sets').getAll()
+        request.onsuccess = () => resolve(request.result)
+      })
+      db.close()
+      return sets.map(({ name }) => name)
+    })
+  await expect.poll(kept, { timeout: 2000 }).toEqual(['Sábado'])
 
   await page.reload()
   await page.getByRole('button', { name: 'Set', exact: true }).click()

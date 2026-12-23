@@ -168,9 +168,11 @@ test('a bad file chosen during a good load leaves the right name', async ({ page
   await choose(page, 'A', 'velha.wav', { seconds: 2 })
   const input = deck(page, 'A').locator('input[type=file]')
   const good = Buffer.from(makeWav({ seconds: 250, sampleRate: 48000, channels: 1 }))
+  // The deck is empty for a moment while the new track is on its way. Only looking at every frame is sure to see it.
+  const play = await deck(page, 'A').getByRole('button', { name: 'Tocar' }).elementHandle()
+  const isEmpty = page.waitForFunction((button) => button!.matches(':disabled, [aria-disabled=true]'), play, { polling: 'raf' })
   await input.setInputFiles({ name: 'nova.wav', mimeType: 'audio/wav', buffer: good })
-  // The deck is empty while the new track is on its way.
-  await expect(deck(page, 'A').getByRole('button', { name: 'Tocar' })).toBeDisabled()
+  await isEmpty
   await input.setInputFiles({ name: 'x.mp3', mimeType: 'audio/mpeg', buffer: Buffer.from('x') })
   await expect(deck(page, 'A').getByText('Não consegui abrir este arquivo.')).toBeVisible()
   await shows(page, 'A', 'nova')
