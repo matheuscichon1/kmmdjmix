@@ -26,9 +26,9 @@ jobs:
       - run: rustup target add wasm32-unknown-unknown
       - run: npm ci
         working-directory: web
-      - run: npm test
-        working-directory: web
       - run: npm run build -- --base ./
+        working-directory: web
+      - run: npm test
         working-directory: web
       - name: Replace the branch, without keeping old builds
         working-directory: web/dist
