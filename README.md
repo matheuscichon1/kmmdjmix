@@ -21,6 +21,11 @@ npm run dev
 
 Abra o endereço que aparecer no terminal, normalmente http://localhost:5173.
 
+## Página de testes
+
+O fluxo **Pages** monta a página e a guarda na branch `gh-pages`, para o GitHub Pages mostrar em
+https://matheuscichon1.github.io/kmmdjmix/. A biblioteca fica no navegador de cada pessoa. Para shows, use o programa.
+
 ## Programa instalado
 
 Funciona sem internet e em janela própria. Na primeira vez, `npm install` em `web` e em `desktop`.
