@@ -8,7 +8,7 @@ on:
     paths: ['desktop/**', '.github/workflows/windows.yml']
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   installer:
@@ -52,6 +52,7 @@ jobs:
           path: desktop/dist/kmmdjmix-instalador-*.exe
           if-no-files-found: error
       - name: Build a later version to update to
+        shell: bash # PowerShell splits options at the dots
         run: npx electron-builder --win nsis --publish never -c.extraMetadata.version=99.0.0 -c.directories.output=dist-next
         working-directory: desktop
       - name: Test a real update
@@ -60,3 +61,15 @@ jobs:
         env:
           KMM_NEXT: ${{ github.workspace }}\desktop\dist-next
           KMM_NEXT_VERSION: 99.0.0
+      - name: Release a new version
+        if: github.event_name == 'push'
+        shell: bash
+        working-directory: desktop
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if gh release view "v$version" > /dev/null 2>&1; then echo "v$version is out already"; exit 0; fi
+          gh release create "v$version" --target "$GITHUB_SHA" --title "kmmdjmix $version" \
+            --notes "Instalador para Windows. O Windows avisa que o autor é desconhecido, porque o programa não tem assinatura digital." \
+            "dist/kmmdjmix-instalador-$version.exe" "dist/kmmdjmix-instalador-$version.exe.blockmap" dist/latest.yml
