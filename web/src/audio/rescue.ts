@@ -40,7 +40,16 @@ export class Rescue {
       pieces.clear()
       about.put({ name, tracks: [] } satisfies About, 0)
     })
-  add = (piece: Blob) => this.change((pieces) => void pieces.add(piece))
+  /** Returns the piece as it is on the disk. */
+  async add(piece: Blob): Promise<Blob> {
+    let key!: IDBRequest<IDBValidKey>
+    await this.change((pieces) => {
+      key = pieces.add(piece)
+    })
+    // Only another transaction reads from the disk, once this one was written.
+    const pieces = (await this.open()).transaction('pieces').objectStore('pieces')
+    return done<Blob>(pieces.get(key.result))
+  }
   describe = (about: About) => this.change((_, store) => void store.put(about, 0))
   clear = () =>
     this.change((pieces, about) => {

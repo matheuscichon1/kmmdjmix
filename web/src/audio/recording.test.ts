@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { Recording, tracklist } from './recording'
 
 test('makes a WAV file that holds what was recorded', async () => {
@@ -31,4 +31,18 @@ test('writes the tracklist in order', () => {
       { seconds: 0, title: 'Noite Alta', artist: 'Lia' },
     ]),
   ).toBe('00:00:00 Noite Alta – Lia\n01:02:05 Maré\n')
+})
+
+test('lets go of a piece once it is kept elsewhere, and holds on to one that is not', async () => {
+  const elsewhere = new Blob([new Uint8Array(20).fill(7)])
+  const keep = vi.fn<(blob: Blob) => Promise<Blob>>()
+    .mockResolvedValueOnce(elsewhere)
+    .mockRejectedValueOnce(new Error('disk full'))
+  const recording = new Recording([], keep)
+  for (let i = 0; i < 20; i++) recording.push(new Float32Array([1]))
+  await Promise.resolve()
+  const wav = new Uint8Array(await recording.toWav().arrayBuffer())
+  expect([...wav.slice(44, 64)]).toEqual(Array(20).fill(7))
+  expect([...wav.slice(64, 66)]).toEqual([0xff, 0x7f])
+  expect(wav.length).toBe(44 + 40)
 })

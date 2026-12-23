@@ -10,10 +10,13 @@ export class Recording {
   private pieces: Int16Array<ArrayBuffer>[] = []
   private samples: number
 
-  /** Goes on from `blobs`. Hands each new one to `keep`. */
+  /**
+   * Goes on from `blobs`. `keep` stores each new one and returns the stored one,
+   * so that hours of sound do not stay in memory.
+   */
   constructor(
     private readonly blobs: Blob[] = [],
-    private readonly keep: (blob: Blob) => void = () => {},
+    private readonly keep: (blob: Blob) => Promise<Blob> = async (blob) => blob,
   ) {
     this.samples = blobs.reduce((sum, { size }) => sum + size, 0) / 2
   }
@@ -29,8 +32,13 @@ export class Recording {
     this.samples += samples.length
     if (this.pieces.length >= PIECES_PER_BLOB) {
       const blob = new Blob(this.pieces)
-      this.blobs.push(blob)
-      this.keep(blob)
+      const at = this.blobs.push(blob) - 1
+      this.keep(blob).then(
+        (stored) => {
+          if (stored.size === blob.size) this.blobs[at] = stored
+        },
+        () => {}, // Stays in memory, such as when the disk is full.
+      )
       this.pieces = []
     }
   }

@@ -44,7 +44,7 @@ export function Recorder({ client, trackOn }: Props) {
     void client.context.resume()
     const day = new Date().toLocaleString('sv').slice(0, 16).replace(' ', '-').replace(':', 'h')
     const name = `mixagem-${day}`
-    const recording = new Recording([], (piece) => void rescue.add(piece).catch(ignore))
+    const recording = new Recording([], (piece) => rescue.add(piece))
     active.current = { recording, tracks: [], name }
     void rescue.start(name).catch(ignore)
     setSeconds(0)
