@@ -10,8 +10,8 @@ const pick = (page: Page, title: string) => page.getByRole('checkbox', { name: `
 const open = (page: Page, name: string) => nav(page).getByRole('button', { name: new RegExp(`^${name} ?\\d+$`) })
 const options = (page: Page, name: string) => nav(page).getByRole('button', { name: `Opções de ${name}` })
 const titles = (page: Page) => list(page).locator('tbody tr:not([aria-hidden]) td:nth-child(3)')
-const wav = (name: string, bpm: number) => ({
-  name, mimeType: 'audio/wav', buffer: Buffer.from(makeWav({ seconds: 12, bpm, volume: 0.5 })),
+const wav = (name: string, bpm: number, seconds = 12) => ({
+  name, mimeType: 'audio/wav', buffer: Buffer.from(makeWav({ seconds, bpm, volume: 0.5 })),
 })
 const files = (page: Page) => list(page).locator('input[type=file]')
 
@@ -70,6 +70,11 @@ test('takes tracks dragged from the list, and new files while open', async ({ pa
   await expect(list(page).getByText('Esta playlist está vazia')).toBeVisible()
   await files(page).setInputFiles(wav('Eva.wav', 128))
   await expect(titles(page)).toHaveText(['Eva'])
+  // The set is another list: what is added there is not for the playlist.
+  await page.getByRole('radio', { name: 'Do set' }).click()
+  await files(page).setInputFiles(wav('Fia.wav', 130, 13))
+  await expect(open(page, 'Biblioteca')).toHaveText(/6$/)
+  await expect(open(page, 'Playlist 1')).toHaveText(/1$/)
 
   await open(page, 'Biblioteca').click()
   await pick(page, 'Ana').click()

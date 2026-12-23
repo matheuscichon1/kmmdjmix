@@ -104,12 +104,13 @@ type Props = {
 
 export function TrackList({ library, state, onDecks, sounding, onLoad, set, onAdd, onMakeSet }: Props) {
   const { tracks, here, folders, settings, waiting } = state
+  const [view, setView] = useState<View>('all')
   const [listId, setListId] = useState<string>()
   const playlists = useMemo(
     () => [...state.playlists].sort((a, b) => words.compare(a.name, b.name)),
     [state.playlists],
   )
-  const playlist = playlists.find(({ id }) => id === listId)
+  const playlist = view === 'set' ? undefined : playlists.find(({ id }) => id === listId)
   const byId = useMemo(() => new Map(tracks.map((track) => [track.id, track])), [tracks])
   const pool = useMemo(
     () => (playlist ? playlist.tracks.flatMap((id) => byId.get(id) ?? []) : tracks),
@@ -118,7 +119,6 @@ export function TrackList({ library, state, onDecks, sounding, onLoad, set, onAd
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
   const lastPicked = useRef<string>(undefined)
   const [search, setSearch] = useState('')
-  const [view, setView] = useState<View>('all')
   const [sort, setSort] = useState<Sort>()
   const [open, setOpen] = useState<Open>()
   const [editing, setEditing] = useState<string>()
@@ -168,7 +168,7 @@ export function TrackList({ library, state, onDecks, sounding, onLoad, set, onAd
     const last = isRange ? ordered.findIndex((row) => row.id === lastPicked.current) : -1
     const from = last < 0 ? at : last
     const ids = ordered.slice(Math.min(from, at), Math.max(from, at) + 1).map((row) => row.id)
-    setPicked((now) => (changed(now, ids, isPicked)))
+    setPicked((now) => changed(now, ids, isPicked))
     lastPicked.current = id
   }
   function openList(id: string | undefined) {
@@ -247,7 +247,7 @@ export function TrackList({ library, state, onDecks, sounding, onLoad, set, onAd
           disabled={ordered.length === 0}
           onChange={() => {
             const ids = ordered.map(({ id }) => id)
-            setPicked((now) => (changed(now, ids, !allPicked)))
+            setPicked((now) => changed(now, ids, !allPicked))
           }}
         />
       ),
