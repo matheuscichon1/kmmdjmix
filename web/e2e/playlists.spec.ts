@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { makeWav } from './wav'
 
 const list = (page: Page) => page.getByRole('region', { name: 'Músicas' })
-const nav = (page: Page) => page.getByRole('navigation', { name: 'Playlists' })
+const nav = (page: Page) => page.getByRole('navigation', { name: 'Playlists e pastas' })
 const row = (page: Page, title: string) => list(page).getByRole('row').filter({ hasText: title })
 const pick = (page: Page, title: string) => page.getByRole('checkbox', { name: `Escolher ${title}`, exact: true })
 const open = (page: Page, name: string) => nav(page).getByRole('button', { name: new RegExp(`^${name} ?\\d+$`) })

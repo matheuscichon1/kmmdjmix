@@ -29,4 +29,7 @@ test('new playlists get a free name', () => {
   expect(one).toMatchObject({ name: 'Playlist 1', tracks: ['a'] })
   expect(newPlaylist([{ ...one, name: 'Playlist 2' }]).name).toBe('Playlist 1')
   expect(newPlaylist([one]).name).toBe('Playlist 2')
+  const house = newPlaylist([one], [], 'House')
+  expect(house.name).toBe('House')
+  expect(newPlaylist([one, house], [], 'House').name).toBe('House 2')
 })

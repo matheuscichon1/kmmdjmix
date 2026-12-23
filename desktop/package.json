@@ -1,7 +1,7 @@
 {
   "name": "kmmdjmix",
   "productName": "kmmdjmix",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Mixar, criar sets e ajustar tracks para shows",
   "author": "kmmdjmix",
   "private": true,
@@ -37,7 +37,12 @@
     },
     "nsis": {
       "oneClick": false,
-      "allowToChangeInstallationDirectory": true
+      "allowToChangeInstallationDirectory": true,
+      "installerLanguages": [
+        "pt_BR"
+      ],
+      "language": "1046",
+      "artifactName": "kmmdjmix-instalador-${version}.${ext}"
     },
     "mac": {
       "target": [

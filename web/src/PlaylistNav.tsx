@@ -1,39 +1,109 @@
 import { Button } from '@astryxdesign/core/Button'
 import { DropdownMenu } from '@astryxdesign/core/DropdownMenu'
-import { useRef, useState } from 'react'
+import { Fragment, useMemo, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { droppedTracks, hasTracks } from './drag'
-import type { Library } from './library/library'
+import { branches } from './library/folders'
+import type { Branch } from './library/folders'
+import type { Library, LibraryState } from './library/library'
 import { add, newPlaylist } from './library/playlists'
 import type { Playlist } from './library/playlists'
+
+/** Undefined for the whole library. */
+export type Source = { playlist: string } | { folder: string; path: string } | undefined
+
+const isSame = (a: Source, b: Source) => JSON.stringify(a) === JSON.stringify(b)
 
 type Props = {
   library: Library
   playlists: Playlist[]
-  /** How many tracks the whole library has. */
-  total: number
+  state: LibraryState
   /** How many of a playlist's tracks are in the library. */
   countOf: (playlist: Playlist) => number
-  /** Undefined for the whole library, null when the list shows something else. */
-  open: string | undefined | null
-  onOpen: (id: string | undefined) => void
+  /** Null when the list shows something else. */
+  open: Source | null
+  onOpen: (source: Source) => void
   /** Missing while there is no screen to show the set on. */
   onMakeSet: ((playlist: Playlist) => void) | undefined
+  onMakePlaylist: (folder: { folder: string; path: string }, name: string) => void
 }
 
-export function PlaylistNav({ library, playlists, total, countOf, open, onOpen, onMakeSet }: Props) {
+export function PlaylistNav({ library, state, playlists, countOf, open, onOpen, onMakeSet, onMakePlaylist }: Props) {
   const [naming, setNaming] = useState<string>()
   const [asking, setAsking] = useState<string>()
   const [over, setOver] = useState<string>()
+  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set())
+  const { folders, tracks } = state
+  const trees = useMemo(() => folders.map((folder) => ({ folder, tree: branches(folder.id, tracks) })), [folders, tracks])
+  const isOpen = (source: Source) => open !== null && isSame(open, source)
+
+  function toggle(key: string) {
+    const next = new Set(unfolded)
+    if (!next.delete(key)) next.add(key)
+    setUnfolded(next)
+  }
+
+  function row(folder: LibraryState['folders'][number], branch: Branch, depth: number): ReactNode {
+    const { path, count, inside } = branch
+    const name = branch.name || folder.name
+    const key = `${folder.id}/${path}`
+    const source = { folder: folder.id, path }
+    const isUnfolded = unfolded.has(key)
+    const isRoot = path === ''
+    return (
+      <Fragment key={key}>
+        <li style={{ paddingInlineStart: depth * 12 }}>
+          {inside.length > 0 ? (
+            <button
+              type="button"
+              className="unfold"
+              aria-expanded={isUnfolded}
+              aria-label={`Subpastas de ${name}`}
+              onClick={() => toggle(key)}
+            >
+              {isUnfolded ? '▾' : '▸'}
+            </button>
+          ) : (
+            <span className="unfold" />
+          )}
+          <button
+            type="button"
+            className={`playlist${folder.status === 'away' ? ' away' : ''}`}
+            title={name}
+            aria-current={isOpen(source)}
+            onClick={() => onOpen(source)}
+          >
+            <span className="name">{name}</span>
+            <span className="number">{count}</span>
+          </button>
+          <DropdownMenu
+            hasChevron={false}
+            button={{ label: `Opções de ${name}`, children: '⋯', size: 'sm', variant: 'ghost' }}
+            items={[
+              { label: 'Criar playlist com ela', isDisabled: count === 0, onClick: () => onMakePlaylist(source, name) },
+              ...(isRoot
+                ? [
+                    { label: 'Procurar músicas de novo', onClick: () => void library.unlock(folder.id) },
+                    { label: 'Tirar esta pasta', onClick: () => void library.removeFolder(folder.id) },
+                  ]
+                : []),
+            ]}
+          />
+        </li>
+        {isUnfolded && inside.map((branch) => row(folder, branch, depth + 1))}
+      </Fragment>
+    )
+  }
 
   function create() {
     const playlist = newPlaylist(playlists)
     void library.savePlaylist(playlist)
-    onOpen(playlist.id)
+    onOpen({ playlist: playlist.id })
     setNaming(playlist.id)
   }
 
   return (
-    <nav className="playlists" aria-label="Playlists">
+    <nav className="playlists" aria-label="Playlists e pastas">
       <div className="playlists-head">
         <h2>Playlists</h2>
         <Button size="sm" variant="ghost" label="Nova playlist" onClick={create}>
@@ -42,9 +112,9 @@ export function PlaylistNav({ library, playlists, total, countOf, open, onOpen, 
       </div>
       <ul>
         <li>
-          <button type="button" className="playlist" aria-current={open === undefined} onClick={() => onOpen(undefined)}>
+          <button type="button" className="playlist" aria-current={isOpen(undefined)} onClick={() => onOpen(undefined)}>
             <span className="name">Biblioteca</span>
-            <span className="number">{total}</span>
+            <span className="number">{tracks.length}</span>
           </button>
         </li>
         {playlists.map((playlist) => {
@@ -71,7 +141,7 @@ export function PlaylistNav({ library, playlists, total, countOf, open, onOpen, 
                   label="Apagar"
                   onClick={() => {
                     setAsking(undefined)
-                    if (open === id) onOpen(undefined)
+                    if (isOpen({ playlist: id })) onOpen(undefined)
                     void library.removePlaylist(id)
                   }}
                 />
@@ -98,7 +168,7 @@ export function PlaylistNav({ library, playlists, total, countOf, open, onOpen, 
                 void library.changePlaylist(id, ({ tracks }) => ({ tracks: add(tracks, ids) }))
               }}
             >
-              <button type="button" className="playlist" title={name} aria-current={open === id} onClick={() => onOpen(id)}>
+              <button type="button" className="playlist" title={name} aria-current={isOpen({ playlist: id })} onClick={() => onOpen({ playlist: id })}>
                 <span className="name">{name}</span>
                 <span className="number">{countOf(playlist)}</span>
               </button>
@@ -117,6 +187,14 @@ export function PlaylistNav({ library, playlists, total, countOf, open, onOpen, 
           )
         })}
       </ul>
+      {trees.length > 0 && (
+        <>
+          <div className="playlists-head">
+            <h2>Pastas</h2>
+          </div>
+          <ul>{trees.map(({ folder, tree }) => row(folder, tree, 0))}</ul>
+        </>
+      )}
     </nav>
   )
 }

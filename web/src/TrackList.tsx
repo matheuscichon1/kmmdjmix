@@ -22,7 +22,9 @@ import type { DjSet } from './set/types'
 import { droppedTracks, hasTracks } from './drag'
 import * as lists from './library/playlists'
 import type { Playlist } from './library/playlists'
+import { tracksIn } from './library/folders'
 import { PlaylistNav } from './PlaylistNav'
+import type { Source } from './PlaylistNav'
 import { suggest } from './library/suggest'
 import type { Track } from './library/types'
 import { RekordboxDialog } from './rekordbox/RekordboxDialog'
@@ -105,16 +107,21 @@ type Props = {
 export function TrackList({ library, state, onDecks, sounding, onLoad, set, onAdd, onMakeSet }: Props) {
   const { tracks, here, folders, settings, waiting } = state
   const [view, setView] = useState<View>('all')
-  const [listId, setListId] = useState<string>()
+  const [source, setSource] = useState<Source>()
   const playlists = useMemo(
     () => [...state.playlists].sort((a, b) => words.compare(a.name, b.name)),
     [state.playlists],
   )
-  const playlist = view === 'set' ? undefined : playlists.find(({ id }) => id === listId)
+  const playlist =
+    view !== 'set' && source && 'playlist' in source ? playlists.find(({ id }) => id === source.playlist) : undefined
+  const place = source && 'folder' in source && folders.some(({ id }) => id === source.folder) ? source : undefined
   const byId = useMemo(() => new Map(tracks.map((track) => [track.id, track])), [tracks])
   const pool = useMemo(
-    () => (playlist ? playlist.tracks.flatMap((id) => byId.get(id) ?? []) : tracks),
-    [playlist, byId, tracks],
+    () => {
+      if (playlist) return playlist.tracks.flatMap((id) => byId.get(id) ?? [])
+      return place ? tracksIn(tracks, place.folder, place.path) : tracks
+    },
+    [playlist, place, byId, tracks],
   )
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
   const lastPicked = useRef<string>(undefined)
@@ -171,8 +178,8 @@ export function TrackList({ library, state, onDecks, sounding, onLoad, set, onAd
     setPicked((now) => changed(now, ids, isPicked))
     lastPicked.current = id
   }
-  function openList(id: string | undefined) {
-    setListId(id)
+  function openList(source: Source) {
+    setSource(source)
     if (view === 'set') setView('all')
     setSort(undefined)
     clearPicked()
@@ -499,26 +506,17 @@ export function TrackList({ library, state, onDecks, sounding, onLoad, set, onAd
           {waiting > 0 &&
             `. ${state.isResting ? `A leitura de BPM e tom espera ${show ? 'o fim do show' : 'você pausar'}` : 'Lendo BPM e tom'}: ${waiting === 1 ? 'falta 1' : `faltam ${waiting}`}`}
         </p>
-        {folders.map(({ id, name, status }) => (
-          <span key={id} className="folder">
-            {status === 'locked' ? (
-              <Button size="sm" label={`Liberar ${name}`} onClick={() => void library.unlock(id)} />
-            ) : (
-              <span>
-                {name}
-                {status === 'away' && ' (desconectado)'}
-                {status === 'reading' && ' (abrindo)'}
+        {folders.map(({ id, name, status }) =>
+          status === 'locked' ? (
+            <Button key={id} size="sm" label={`Liberar ${name}`} onClick={() => void library.unlock(id)} />
+          ) : (
+            status !== 'ready' && (
+              <span key={id}>
+                {name} {status === 'away' ? '(desconectado)' : '(abrindo)'}
               </span>
-            )}
-            <DropdownMenu
-              button={{ label: `Opções de ${name}`, children: '⋯', size: 'sm', variant: 'ghost' }}
-              items={[
-                { label: 'Procurar músicas de novo', onClick: () => void library.unlock(id) },
-                { label: 'Tirar esta pasta', onClick: () => void library.removeFolder(id) },
-              ]}
-            />
-          </span>
-        ))}
+            )
+          ),
+        )}
         {problem && <p role="alert">{problem}</p>}
         {state.isTemporary && (
           <p role="alert">Neste endereço nada fica salvo. Antes de fechar, baixe um backup em Ajustes.</p>
@@ -534,11 +532,16 @@ export function TrackList({ library, state, onDecks, sounding, onLoad, set, onAd
         <PlaylistNav
           library={library}
           playlists={playlists}
-          total={tracks.length}
+          state={state}
           countOf={({ tracks }) => tracks.filter((id) => byId.has(id)).length}
-          open={view === 'set' ? null : playlist?.id}
+          open={view === 'set' ? null : playlist ? { playlist: playlist.id } : place}
           onOpen={openList}
           onMakeSet={onMakeSet}
+          onMakePlaylist={({ folder, path }, name) => {
+            const made = lists.newPlaylist(playlists, tracksIn(tracks, folder, path).map(({ id }) => id), name)
+            void library.savePlaylist(made)
+            openList({ playlist: made.id })
+          }}
         />
       <TrackTable
         onDrag={({ id }) => (picked.has(id) ? chosen : [id])}

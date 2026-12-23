@@ -7,11 +7,12 @@ export type Playlist = {
   tracks: string[]
 }
 
-export function newPlaylist(others: Playlist[], tracks: string[] = []): Playlist {
+export function newPlaylist(others: Playlist[], tracks: string[] = [], wanted?: string): Playlist {
   const used = new Set(others.map(({ name }) => name))
   let n = 1
-  while (used.has(`Playlist ${n}`)) n++
-  return { id: crypto.randomUUID(), name: `Playlist ${n}`, createdAt: Date.now(), tracks: add([], tracks) }
+  let name = wanted ?? 'Playlist 1'
+  while (used.has(name)) name = `${wanted ?? 'Playlist'} ${++n}`
+  return { id: crypto.randomUUID(), name, createdAt: Date.now(), tracks: add([], tracks) }
 }
 
 export const add = (tracks: string[], ids: string[]) => [...new Set([...tracks, ...ids])]

@@ -33,6 +33,9 @@ npm run pack:mac            # no Mac: DMG e ZIP
 npm run pack:win -- zip     # de outro sistema: só o ZIP para Windows
 ```
 
+No GitHub, o fluxo **Windows** monta o instalador e testa o programa em um Windows a cada mudança em `desktop`.
+Para atualizar, basta rodar o instalador novo por cima; a biblioteca continua.
+
 O programa não tem assinatura digital, então o Windows e o macOS avisam na primeira abertura.
 
 ## Testar

@@ -1,0 +1,50 @@
+# Builds the Windows installer, and tests the program on Windows before keeping it.
+name: Windows
+
+on:
+  workflow_dispatch:
+  push:
+    paths: ['desktop/**', '.github/workflows/windows.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+        working-directory: web
+      - run: npm ci
+        working-directory: desktop
+      - run: npm run pack:win
+        working-directory: desktop
+      - name: Test the program from the ZIP
+        run: node --test app.test.js
+        working-directory: desktop
+        env:
+          KMM_APP: ${{ github.workspace }}\desktop\dist\win-unpacked\kmmdjmix.exe
+      - name: Install, twice as in an update
+        shell: pwsh
+        run: |
+          $installer = (Get-Item desktop\dist\kmmdjmix-instalador-*.exe).FullName
+          foreach ($time in 1, 2) {
+            $done = Start-Process $installer -ArgumentList '/S', '/currentuser' -Wait -PassThru
+            if ($done.ExitCode -ne 0) { throw "The installer ended with $($done.ExitCode)" }
+          }
+          $program = "$env:LOCALAPPDATA\Programs\kmmdjmix\kmmdjmix.exe"
+          if (-not (Test-Path $program)) { throw "Not installed in $program" }
+          "KMM_APP=$program" >> $env:GITHUB_ENV
+      - name: Test the installed program
+        run: node --test app.test.js
+        working-directory: desktop
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kmmdjmix-windows
+          path: desktop/dist/kmmdjmix-instalador-*.exe
+          if-no-files-found: error

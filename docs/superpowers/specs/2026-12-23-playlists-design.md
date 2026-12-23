@@ -19,3 +19,12 @@
 - Montar por duração e rekordbox podem usar uma playlist. O backup leva todas.
 
 **Fora:** pastas de playlists, playlists automáticas, importar M3U.
+
+## Pastas na mesma coluna
+
+As músicas de quem usa o app já estão organizadas em pastas. Abaixo das playlists, a coluna mostra cada pasta aberta e as subpastas que têm música.
+
+- Clicar em uma pasta mostra o que há nela e nas subpastas, na ordem dos nomes dos arquivos. "Combinam com A/B" procura só ali.
+- A seta abre as subpastas. Tudo começa fechado.
+- "Criar playlist com ela" copia a lista daquele momento. A pasta continua mandando em si mesma: não dá para mudar a ordem nem soltar músicas nela.
+- As opções da pasta (procurar de novo, tirar) mudam para cá. A linha acima da lista só fala das que precisam de atenção.
