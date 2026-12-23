@@ -1,4 +1,5 @@
-# Builds the Windows installer, and tests the program on Windows before keeping it.
+# Builds the Windows installer and tests the program on Windows. A new version number in
+# desktop/package.json then becomes a public release, which installed programs offer as an update.
 name: Windows
 
 on:
@@ -24,6 +25,8 @@ jobs:
         working-directory: desktop
       - run: npm run pack:win
         working-directory: desktop
+      - run: node --test updates.test.js
+        working-directory: desktop
       - name: Test the program from the ZIP
         run: node --test app.test.js
         working-directory: desktop
@@ -48,3 +51,12 @@ jobs:
           name: kmmdjmix-windows
           path: desktop/dist/kmmdjmix-instalador-*.exe
           if-no-files-found: error
+      - name: Build a later version to update to
+        run: npx electron-builder --win nsis --publish never -c.extraMetadata.version=99.0.0 -c.directories.output=dist-next
+        working-directory: desktop
+      - name: Test a real update
+        run: node --test update.test.js
+        working-directory: desktop
+        env:
+          KMM_NEXT: ${{ github.workspace }}\desktop\dist-next
+          KMM_NEXT_VERSION: 99.0.0

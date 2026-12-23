@@ -1,6 +1,7 @@
-import { app, BrowserWindow, dialog, Menu, powerSaveBlocker, protocol, session } from 'electron'
+import { app, BrowserWindow, dialog, Menu, powerSaveBlocker, protocol, session, ipcMain } from 'electron'
 import { readFile } from 'node:fs/promises'
 import { extname, join, resolve, sep } from 'node:path'
+import { canUpdate, offerUpdates } from './updates.js'
 
 const ROOT = join(import.meta.dirname, 'app')
 const HOME = 'app://kmmdjmix/'
@@ -47,6 +48,7 @@ async function serve({ url }) {
 }
 
 let window
+let updates
 
 function open() {
   window = new BrowserWindow({
@@ -56,7 +58,11 @@ function open() {
     minHeight: 700,
     backgroundColor: '#1a1a1c',
     // A mix goes on while another program is in front.
-    webPreferences: { backgroundThrottling: false },
+    webPreferences: {
+      backgroundThrottling: false,
+      preload: join(import.meta.dirname, 'preload.cjs'),
+      additionalArguments: [`--kmm-version=${app.getVersion()}`],
+    },
   })
   const { webContents } = window
   webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
@@ -75,6 +81,7 @@ function open() {
       noLink: true,
     })
     if (answer === 1) event.preventDefault() // this lets it close
+    else updates?.stay()
   })
   webContents.on('render-process-gone', (_, { reason }) => {
     if (reason !== 'clean-exit') webContents.reload()
@@ -105,5 +112,9 @@ if (app.requestSingleInstanceLock()) {
     )
     powerSaveBlocker.start('prevent-display-sleep')
     open()
+    if (canUpdate(app.getPath('exe')))
+      void import('electron-updater').then(({ default: { autoUpdater } }) => {
+        updates = offerUpdates({ updater: autoUpdater, ipcMain, window })
+      })
   })
 } else app.quit()

@@ -50,6 +50,8 @@ test('without internet it reads and plays, asks before closing, and remembers', 
   assert.doesNotMatch(await page.evaluate(() => navigator.requestMIDIAccess().then(() => 'ok', String)), /NotAllowed|Security/)
   assert.equal(await page.evaluate(() => typeof window.showDirectoryPicker), 'function')
   assert.equal(await page.evaluate(() => typeof window.require), 'undefined')
+  const { version } = createRequire(import.meta.url)('./package.json')
+  assert.equal(await page.evaluate(() => window.kmmProgram.version), version)
 
   page.on('dialog', () => {}) // the program answers it, not the test
   const ask = (answer) =>

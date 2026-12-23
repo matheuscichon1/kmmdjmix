@@ -1,7 +1,7 @@
 {
   "name": "kmmdjmix",
   "productName": "kmmdjmix",
-  "version": "0.7.2",
+  "version": "0.8.0",
   "description": "Mixar, criar sets e ajustar tracks para shows",
   "author": "kmmdjmix",
   "private": true,
@@ -10,10 +10,10 @@
   "scripts": {
     "app": "npm --prefix ../web run build && node copy-app.js",
     "start": "npm run app && electron .",
-    "test": "npm run app && node --test app.test.js",
-    "pack:win": "npm run app && electron-builder --win",
-    "pack:mac": "npm run app && electron-builder --mac",
-    "pack:linux": "npm run app && electron-builder --linux"
+    "test": "node --test updates.test.js && npm run app && node --test app.test.js",
+    "pack:win": "npm run app && electron-builder --publish never --win",
+    "pack:mac": "npm run app && electron-builder --publish never --mac",
+    "pack:linux": "npm run app && electron-builder --publish never --linux"
   },
   "build": {
     "appId": "app.kmmdjmix",
@@ -23,12 +23,18 @@
     ],
     "files": [
       "main.js",
+      "updates.js",
+      "preload.cjs",
       "app/**"
     ],
     "directories": {
       "output": "dist"
     },
-    "publish": null,
+    "publish": {
+      "provider": "github",
+      "owner": "matheuscichon1",
+      "repo": "kmmdjmix"
+    },
     "win": {
       "target": [
         "nsis",
@@ -61,5 +67,8 @@
   "devDependencies": {
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
   }
 }

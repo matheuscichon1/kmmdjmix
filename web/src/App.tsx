@@ -25,6 +25,7 @@ import type { DjSet } from './set/types'
 import { TrackList } from './TrackList'
 import { deckThemes } from './theme'
 import type { Playlist } from './library/playlists'
+import { UpdateNotice } from './UpdateNotice'
 import { useLibrary } from './useLibrary'
 import { useShowLog } from './useShowLog'
 import { useStage } from './useStage'
@@ -255,6 +256,7 @@ function Desk({ client, library }: { client: EngineClient; library: Library }) {
               Saída de som com problema
             </button>
           )}
+          {!stage.on && <UpdateNotice client={client} />}
           <AudioFailures client={client} />
           <Recorder client={client} trackOn={trackOn} />
           {!stage.on && <Button label="Saídas" size="sm" onClick={() => setRouting(true)} />}

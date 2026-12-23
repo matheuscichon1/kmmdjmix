@@ -34,7 +34,10 @@ npm run pack:win -- zip     # de outro sistema: só o ZIP para Windows
 ```
 
 No GitHub, o fluxo **Windows** monta o instalador e testa o programa em um Windows a cada mudança em `desktop`.
-Para atualizar, basta rodar o instalador novo por cima; a biblioteca continua.
+Quando o número da versão em `desktop/package.json` muda, o instalador testado vira uma página pública em **Releases**.
+
+O programa instalado procura uma versão nova ao abrir e avisa no alto da tela. Ele só baixa e instala quando você
+pede, e não avisa com música tocando nem no modo palco. A versão do ZIP não se atualiza. A biblioteca continua.
 
 O programa não tem assinatura digital, então o Windows e o macOS avisam na primeira abertura.
 
