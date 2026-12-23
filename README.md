@@ -47,6 +47,7 @@ npm test                    # funções da página
 npx playwright install chromium   # só na primeira vez
 npm run e2e                 # página inteira, no navegador
 npm run e2e:soak            # dois decks tocando por 10 minutos
+npm run e2e:show            # um show de 1 hora, com 14 trocas de música
 cd ../desktop && npm test   # programa instalado, sem internet
 ```
 
