@@ -15,7 +15,7 @@
 - **Botão CUE:** tocando, volta ao ponto e para. Parado, marca o ponto. Segurar para ouvir fica para depois.
 - **Jog:** tocando, empurra ou segura a música. Parado, anda por ela. Sem scratch, que o motor de áudio não faz.
 - **Durante a prévia de um set ou versão**, os botões não fazem nada. Os faders valem sempre.
-- **A trava do modo palco** vale também para a controladora.
+- **A trava do modo palco** vale também para a controladora. Ela protege só o deck que o público ouve, conforme o volume e o crossfader.
 - **Traktor S2 MK3 e S3:** têm um modo MIDI de fábrica (segurar o FLX esquerdo ao ligar o cabo) e usam o modo aprender. **S4 MK3:** não tem modo MIDI. Um leitor HID por modelo exige o aparelho para testar, então fica fora.
 - **O link de teste bloqueia controladoras.** É preciso um endereço próprio ou rodar no computador.
 

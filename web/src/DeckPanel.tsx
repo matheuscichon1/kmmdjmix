@@ -34,7 +34,7 @@ const MESSAGES = {
   noGrid: 'Informe o BPM e marque o tempo 1 nos dois decks.',
   outOfRange: 'Os BPMs são distantes demais para sincronizar.',
   noLoop: 'Não cabe um loop deste tamanho aqui.',
-  locked: 'Este deck está tocando com a trava ligada. Desligue a trava para fazer isso.',
+  locked: 'O público está ouvindo este deck, com a trava ligada. Tire o deck do som ou desligue a trava.',
 }
 const ONLY_TEMPO: Message = {
   status: 'info',

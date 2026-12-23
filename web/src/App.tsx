@@ -142,6 +142,11 @@ function Desk({ client, library }: { client: EngineClient; library: Library }) {
   const trackOn = (id: DeckId) => byId.get(onDecks[id] ?? '')
   useShowLog(client, library, onDecks)
   const stage = useStage()
+  const [heard, setHeard] = useState<Record<DeckId, boolean>>({ A: true, B: true })
+  const noteHeard = useCallback(
+    (id: DeckId, isHeard: boolean) => setHeard((all) => ({ ...all, [id]: isHeard })),
+    [],
+  )
   const [helping, setHelping] = useState(false)
   const [plugging, setPlugging] = useState(false)
   const [routing, setRouting] = useState(false)
@@ -219,7 +224,7 @@ function Desk({ client, library }: { client: EngineClient; library: Library }) {
         }}
         id={id}
         client={client}
-        isGuarded={stage.locked}
+        isGuarded={stage.locked && heard[id]}
         track={trackOn(id)}
         onFile={async (file) => (await library.addFiles([file]))[0]}
         onFind={(track) => byId.get(track)}
@@ -273,6 +278,7 @@ function Desk({ client, library }: { client: EngineClient; library: Library }) {
           trims={{ A: trim('A'), B: trim('B') }}
           hasPhones={sound.output.mode !== 'single'}
           onOutputs={() => setRouting(true)}
+          onHeard={noteHeard}
         />
         {deck('B')}
       </div>

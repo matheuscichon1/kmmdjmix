@@ -127,6 +127,28 @@ test('on stage, the lock protects a playing deck only', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Atalhos' })).toBeVisible()
 })
 
+test('on stage, the lock lets go of a playing deck that nobody hears', async ({ page }) => {
+  await choose(page, 'A', 'faixa', { seconds: 60 })
+  await button(page, 'A', 'Tocar').click()
+  await page.getByRole('button', { name: 'Modo palco' }).click()
+  const pause = button(page, 'A', 'Pausar')
+  const crossfader = page.getByRole('slider', { name: 'Crossfader' })
+  const volume = page.getByRole('slider', { name: 'Volume A' })
+  await expect(pause).toBeDisabled()
+
+  await crossfader.press('End')
+  await expect(pause).toBeEnabled()
+  await crossfader.press('PageDown') // Heard again, however softly.
+  await expect(pause).toBeDisabled()
+
+  await crossfader.press('Home')
+  await expect(pause).toBeDisabled()
+  await volume.press('Home')
+  await expect(pause).toBeEnabled()
+  await page.keyboard.press('a')
+  await expect(button(page, 'A', 'Tocar')).toBeVisible()
+})
+
 test('records the mix with its tracklist', async ({ page }) => {
   test.setTimeout(90_000)
   await choose(page, 'A', 'primeira', { seconds: 60 })

@@ -103,7 +103,6 @@ test(`a show of ${MINUTES} minutes @show`, async ({ page, browser }, info) => {
     await expect(deck(page, id).locator('.track')).toHaveText(title(i), { timeout: 30_000 })
   }
   const knob = (name: string) => page.getByRole('slider', { name, exact: true })
-  const lock = page.getByRole('switch', { name: 'Trava' })
   const crossfader = page.getByRole('slider', { name: 'Crossfader' })
 
   await load('A', 0)
@@ -153,9 +152,7 @@ test(`a show of ${MINUTES} minutes @show`, async ({ page, browser }, info) => {
       await button(page, to, 'FX').click()
     })
     await step('stop', async () => {
-      await lock.click()
       await button(page, from, 'Pausar').click()
-      await lock.click()
       await knob(`Grave ${from}`).dblclick()
     })
     late.push(Math.round((performance.now() - due) / 1000))

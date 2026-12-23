@@ -20,18 +20,38 @@ const formatFilter = (value: number) =>
     : `${value < 0 ? 'corta agudos' : 'corta graves'}, ${Math.round(Math.abs(value) * 100)}%`
 
 /** Trims are the decibels that even out each track's volume. */
-type Props = { client: EngineClient; trims: Record<DeckId, number>; hasPhones: boolean; onOutputs: () => void }
+type Props = {
+  client: EngineClient
+  trims: Record<DeckId, number>
+  hasPhones: boolean
+  onOutputs: () => void
+  /** Whether the volume and the crossfader let a deck reach the audience. */
+  onHeard: (id: DeckId, isHeard: boolean) => void
+}
 
-export function Mixer({ client, trims, hasPhones, onOutputs }: Props) {
+/** 40 dB down. A controller's fader may rest slightly above its end. */
+const UNHEARD = 0.01
+
+export function Mixer({ client, trims, hasPhones, onOutputs, onHeard }: Props) {
   const [crossfader, setCrossfader] = useState(0)
   function cross(value: number) {
     setCrossfader(value)
     void client.send({ type: 'crossfader', value: value / 100 })
   }
   useFader('crossfader', crossfader, -100, 100, cross)
+  // The same curve as in the engine.
+  const angle = ((crossfader / 100 + 1) * Math.PI) / 4
+  const shares = { A: Math.cos(angle), B: Math.sin(angle) }
   const channel = (id: DeckId) => (
     <Theme theme={deckThemes[id]} mode="dark">
-      <Channel id={id} client={client} trim={trims[id]} onPhones={hasPhones ? undefined : onOutputs} />
+      <Channel
+        id={id}
+        client={client}
+        trim={trims[id]}
+        share={shares[id]}
+        onPhones={hasPhones ? undefined : onOutputs}
+        onHeard={onHeard}
+      />
     </Theme>
   )
   return (
@@ -69,11 +89,14 @@ type ChannelProps = {
   id: DeckId
   client: EngineClient
   trim: number
+  /** What the crossfader lets through, from 0 to 1. */
+  share: number
   /** Given while there is no output for the headphones. */
   onPhones: (() => void) | undefined
+  onHeard: Props['onHeard']
 }
 
-function Channel({ id, client, trim, onPhones }: ChannelProps) {
+function Channel({ id, client, trim, share, onPhones, onHeard }: ChannelProps) {
   const [cued, setCued] = useState(false)
   useEffect(() => void client.send({ type: 'cue', deck: id, on: cued }), [client, id, cued])
   const toggleCue = () => setCued((cued) => !cued)
@@ -100,6 +123,8 @@ function Channel({ id, client, trim, onPhones }: ChannelProps) {
   const gain = boost * 10 ** (trim / 20)
   useEffect(() => void client.send({ type: 'gain', deck: id, value: gain }), [client, id, gain])
   useEffect(() => void client.send({ type: 'volume', deck: id, value: volume / 100 }), [client, id, volume])
+  const isHeard = (volume / 100) * share >= UNHEARD
+  useEffect(() => onHeard(id, isHeard), [onHeard, id, isHeard])
 
   return (
     <div className="channel" data-deck={id}>
