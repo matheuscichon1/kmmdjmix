@@ -19,6 +19,10 @@ import type { Library, LibraryState } from './library/library'
 import { makePlan } from './set/plan'
 import { neighbours, planB } from './set/propose'
 import type { DjSet } from './set/types'
+import { droppedTracks, hasTracks } from './drag'
+import * as lists from './library/playlists'
+import type { Playlist } from './library/playlists'
+import { PlaylistNav } from './PlaylistNav'
 import { suggest } from './library/suggest'
 import type { Track } from './library/types'
 import { RekordboxDialog } from './rekordbox/RekordboxDialog'
@@ -63,6 +67,12 @@ function sorted(rows: Row[], sort: Sort | undefined) {
     .map(({ row }) => row)
 }
 
+function changed(picked: ReadonlySet<string>, ids: string[], isPicked: boolean) {
+  const next = new Set(picked)
+  for (const id of ids) isPicked ? next.add(id) : next.delete(id)
+  return next
+}
+
 /** The tracks of a set in order, each with what could take its place. */
 function inSetOrder(set: DjSet | undefined, tracks: Track[]): Row[] {
   if (!set) return []
@@ -89,10 +99,24 @@ type Props = {
   set: DjSet | undefined
   /** Given while a set is being made. */
   onAdd: ((track: Track) => void) | undefined
+  onMakeSet: ((playlist: Playlist) => void) | undefined
 }
 
-export function TrackList({ library, state, onDecks, sounding, onLoad, set, onAdd }: Props) {
+export function TrackList({ library, state, onDecks, sounding, onLoad, set, onAdd, onMakeSet }: Props) {
   const { tracks, here, folders, settings, waiting } = state
+  const [listId, setListId] = useState<string>()
+  const playlists = useMemo(
+    () => [...state.playlists].sort((a, b) => words.compare(a.name, b.name)),
+    [state.playlists],
+  )
+  const playlist = playlists.find(({ id }) => id === listId)
+  const byId = useMemo(() => new Map(tracks.map((track) => [track.id, track])), [tracks])
+  const pool = useMemo(
+    () => (playlist ? playlist.tracks.flatMap((id) => byId.get(id) ?? []) : tracks),
+    [playlist, byId, tracks],
+  )
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
+  const lastPicked = useRef<string>(undefined)
   const [search, setSearch] = useState('')
   const [view, setView] = useState<View>('all')
   const [sort, setSort] = useState<Sort>()
@@ -114,17 +138,51 @@ export function TrackList({ library, state, onDecks, sounding, onLoad, set, onAd
     const wanted = plain(search.trim())
     const matches = (track: Track) =>
       plain([track.title, track.artist, ...track.tags].join(' ')).includes(wanted)
-    if (view === 'all') return tracks.filter(matches).map((track) => ({ ...track, reason: '' }))
+    if (view === 'all') return pool.filter(matches).map((track) => ({ ...track, reason: '' }))
     if (view === 'set') return inSetOrder(set, tracks).filter(matches)
     const now = tracks.find(({ id }) => id === onDecks[view])
     const { bpm, key } = sounding[view]
     if (!now || bpm === null) return []
-    return suggest({ id: now.id, bpm, key, energy: now.energy }, tracks)
+    return suggest({ id: now.id, bpm, key, energy: now.energy }, pool)
       .filter(({ track }) => matches(track))
       .map(({ track, reason }) => ({ ...track, reason }))
-  }, [tracks, search, view, onDecks, sounding, set])
+  }, [tracks, pool, search, view, onDecks, sounding, set])
 
   const ordered = useMemo(() => sorted(rows, sort), [rows, sort])
+
+  /** The chosen ones, in the order on screen. The search may hide some of them. */
+  const chosen = useMemo(() => {
+    const shown = ordered.filter(({ id }) => picked.has(id)).map(({ id }) => id)
+    return lists.add(shown, [...picked].filter((id) => byId.has(id)))
+  }, [ordered, picked, byId])
+  const allPicked = ordered.length > 0 && ordered.every(({ id }) => picked.has(id))
+  /** The list on screen is the playlist as it is, so its order can change. */
+  const inOrder = playlist && view === 'all' && !sort && search.trim() === '' ? playlist : undefined
+
+  function clearPicked() {
+    setPicked(new Set())
+    lastPicked.current = undefined
+  }
+  function pick(id: string, isPicked: boolean, isRange: boolean) {
+    const at = ordered.findIndex((row) => row.id === id)
+    const last = isRange ? ordered.findIndex((row) => row.id === lastPicked.current) : -1
+    const from = last < 0 ? at : last
+    const ids = ordered.slice(Math.min(from, at), Math.max(from, at) + 1).map((row) => row.id)
+    setPicked((now) => (changed(now, ids, isPicked)))
+    lastPicked.current = id
+  }
+  function openList(id: string | undefined) {
+    setListId(id)
+    if (view === 'set') setView('all')
+    setSort(undefined)
+    clearPicked()
+  }
+  function putIn(id: string, ids: string[]) {
+    void library.changePlaylist(id, ({ tracks }) => ({ tracks: lists.add(tracks, ids) }))
+  }
+  function change(edit: (tracks: string[]) => string[]) {
+    if (playlist) void library.changePlaylist(playlist.id, ({ tracks }) => ({ tracks: edit(tracks) }))
+  }
 
   const [marked, setMarked] = useState<string>()
   const markedTrack = ordered.find(({ id }) => id === marked)
@@ -156,11 +214,13 @@ export function TrackList({ library, state, onDecks, sounding, onLoad, set, onAd
   async function add(files: File[]) {
     const audio = files.filter(isAudio)
     const added = await library.addFiles(audio)
+    if (playlist && added.length > 0) putIn(playlist.id, added.map(({ id }) => id))
     const lost = audio.length - added.length
     setProblem(lost > 0 ? `Não consegui ler ${lost} de ${audio.length} arquivos.` : '')
   }
 
   async function drop(event: DragEvent) {
+    if (hasTracks(event)) return
     event.preventDefault()
     setDragging(false)
     // Everything must be taken from the event before the first wait.
@@ -176,6 +236,30 @@ export function TrackList({ library, state, onDecks, sounding, onLoad, set, onAd
   }
 
   const columns: Column<Row>[] = [
+    {
+      key: 'pick',
+      width: '36px',
+      header: (
+        <input
+          type="checkbox"
+          aria-label="Escolher todas"
+          checked={allPicked}
+          disabled={ordered.length === 0}
+          onChange={() => {
+            const ids = ordered.map(({ id }) => id)
+            setPicked((now) => (changed(now, ids, !allPicked)))
+          }}
+        />
+      ),
+      render: ({ id, title }) => (
+        <input
+          type="checkbox"
+          aria-label={`Escolher ${title}`}
+          checked={picked.has(id)}
+          onChange={({ target, nativeEvent }) => pick(id, target.checked, (nativeEvent as MouseEvent).shiftKey)}
+        />
+      ),
+    },
     onAdd
       ? {
           key: 'add',
@@ -230,14 +314,14 @@ export function TrackList({ library, state, onDecks, sounding, onLoad, set, onAd
     {
       key: 'artist',
       header: 'Artista',
-      width: '18%',
+      width: '12%',
       sortable: true,
       render: ({ artist }) => <span title={artist}>{artist}</span>,
     },
     {
       key: 'bpm',
       header: 'BPM',
-      width: '92px',
+      width: '84px',
       sortable: true,
       render: (track) => {
         if (track.status === 'new') return here.has(track.id) ? 'Na fila' : ''
@@ -254,7 +338,7 @@ export function TrackList({ library, state, onDecks, sounding, onLoad, set, onAd
     {
       key: 'key',
       header: 'Tom',
-      width: '76px',
+      width: '68px',
       sortable: true,
       render: (track) =>
         track.key !== null && (
@@ -264,7 +348,7 @@ export function TrackList({ library, state, onDecks, sounding, onLoad, set, onAd
           </span>
         ),
     },
-    { key: 'energy', header: 'Energia', width: '92px', sortable: true, render: ({ energy }) => energy },
+    { key: 'energy', header: 'Energia', width: '80px', sortable: true, render: ({ energy }) => energy },
     view === 'all'
       ? {
           key: 'tags',
@@ -276,13 +360,13 @@ export function TrackList({ library, state, onDecks, sounding, onLoad, set, onAd
       : {
           key: 'reason',
           header: view === 'set' ? 'Ordem e plano B' : 'Por que combina',
-          width: view === 'set' ? '34%' : '26%',
+          width: view === 'set' ? '26%' : '22%',
           render: ({ reason }) => <span title={reason}>{reason}</span>,
         },
     {
       key: 'seconds',
       header: 'Duração',
-      width: '96px',
+      width: '88px',
       sortable: true,
       render: ({ seconds }) => (seconds > 0 ? length(seconds) : ''),
     },
@@ -301,6 +385,8 @@ export function TrackList({ library, state, onDecks, sounding, onLoad, set, onAd
   function emptyText(): [string, string?] {
     if (tracks.length === 0)
       return ['Nenhuma música ainda', 'Abra uma pasta ou um pendrive, ou arraste músicas para cá.']
+    if (view === 'all' && playlist && pool.length === 0)
+      return ['Esta playlist está vazia', 'Abra a Biblioteca e arraste músicas para o nome da playlist, ou escolha várias e use Pôr em uma playlist.']
     if (view === 'all') return ['Nenhuma música com essa busca']
     if (view === 'set') return ['O set está vazio', 'Monte um na tela Set.']
     if (sounding[view].bpm === null)
@@ -314,6 +400,7 @@ export function TrackList({ library, state, onDecks, sounding, onLoad, set, onAd
       className={`library${dragging ? ' dragging' : ''}`}
       aria-label="Músicas"
       onDragOver={(event) => {
+        if (hasTracks(event)) return
         event.preventDefault()
         setDragging(true)
       }}
@@ -365,7 +452,48 @@ export function TrackList({ library, state, onDecks, sounding, onLoad, set, onAd
         </Button>
         <Button label="Ajustes" onClick={() => setOpen('settings')} />
       </div>
-      <div className="library-status">
+      {chosen.length > 0 && (
+        <div className="library-status picked" role="group" aria-label="Músicas escolhidas">
+          <p role="status">{chosen.length === 1 ? '1 escolhida' : `${chosen.length} escolhidas`}</p>
+          <DropdownMenu
+            button={{ label: 'Pôr em uma playlist', size: 'sm' }}
+            items={[
+              ...playlists
+                .filter(({ id }) => id !== playlist?.id)
+                .map(({ id, name }) => ({
+                  label: name,
+                  onClick: () => {
+                    putIn(id, chosen)
+                    clearPicked()
+                  },
+                })),
+              {
+                label: 'Nova playlist',
+                onClick: () => {
+                  void library.savePlaylist(lists.newPlaylist(playlists, chosen))
+                  clearPicked()
+                },
+              },
+            ]}
+          />
+          {playlist && (
+            <>
+              <Button size="sm" label="Subir" isDisabled={!inOrder} onClick={() => change((all) => lists.step(all, chosen, -1))} />
+              <Button size="sm" label="Descer" isDisabled={!inOrder} onClick={() => change((all) => lists.step(all, chosen, 1))} />
+              <Button
+                size="sm"
+                label="Tirar da playlist"
+                onClick={() => {
+                  change((all) => lists.remove(all, chosen))
+                  clearPicked()
+                }}
+              />
+            </>
+          )}
+          <Button size="sm" variant="ghost" label="Limpar escolha" onClick={clearPicked} />
+        </div>
+      )}
+      <div className="library-status" hidden={chosen.length > 0}>
         <p role="status" className="count">
           {tracks.length === 1 ? '1 música' : `${tracks.length} músicas`}
           {waiting > 0 &&
@@ -402,7 +530,24 @@ export function TrackList({ library, state, onDecks, sounding, onLoad, set, onAd
           <Button size="sm" label="Faz tempo sem backup. Fazer agora" onClick={() => setOpen('settings')} />
         )}
       </div>
+      <div className="library-body">
+        <PlaylistNav
+          library={library}
+          playlists={playlists}
+          total={tracks.length}
+          countOf={({ tracks }) => tracks.filter((id) => byId.has(id)).length}
+          open={view === 'set' ? null : playlist?.id}
+          onOpen={openList}
+          onMakeSet={onMakeSet}
+        />
       <TrackTable
+        onDrag={({ id }) => (picked.has(id) ? chosen : [id])}
+        onDrop={
+          inOrder && ((event, before) => {
+            const ids = droppedTracks(event)
+            change((all) => lists.moveBefore(all, ids, before))
+          })
+        }
         rows={ordered}
         columns={columns}
         sort={sort}
@@ -410,6 +555,7 @@ export function TrackList({ library, state, onDecks, sounding, onLoad, set, onAd
         marked={marked}
         empty={<EmptyState isCompact title={emptyTitle} description={emptyDescription} />}
       />
+      </div>
       {open === 'check' && (
         <CheckDialog
           state={state}

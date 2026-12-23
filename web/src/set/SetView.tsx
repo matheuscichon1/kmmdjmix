@@ -104,6 +104,7 @@ export function SetView({ library, state, current, onCurrent, isDeckPlaying, onP
       {proposing && (
         <ProposeDialog
           tracks={state.tracks.filter(({ id }) => state.here.has(id))}
+          playlists={state.playlists}
           onCreate={(set) => {
             setProposing(false)
             create(set)

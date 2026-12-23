@@ -1,5 +1,7 @@
 import { Analyser } from '../analysis/analyser'
 import type { Reading } from '../analysis/analyser'
+import { remove } from './playlists'
+import type { Playlist } from './playlists'
 import { DecodeError } from '../audio/decode'
 import { readBackup, writeBackup } from './backup'
 import { foldBpm } from './camelot'
@@ -28,6 +30,7 @@ export type LibraryState = {
   folders: { id: string; name: string; status: FolderStatus }[]
   shows: Show[]
   sets: DjSet[]
+  playlists: Playlist[]
   settings: Settings
   /** Tracks still to be read. */
   waiting: number
@@ -53,7 +56,7 @@ const VERSIONS = 'versions'
 
 export class Library {
   private state: LibraryState = {
-    tracks: [], here: new Set(), folders: [], shows: [], sets: [], settings: DEFAULT_SETTINGS, waiting: 0,
+    tracks: [], here: new Set(), folders: [], shows: [], sets: [], playlists: [], settings: DEFAULT_SETTINGS, waiting: 0,
     isResting: false, isTemporary: false, saveFailed: false,
   }
   private readonly tracks = new Map<string, Track>()
@@ -69,14 +72,15 @@ export class Library {
 
   static async open(store: Store) {
     const library = new Library(store)
-    const [tracks, folders, shows, sets, versions, settings] = await Promise.all([
+    const [tracks, folders, shows, sets, versions, playlists, settings] = await Promise.all([
       store.all('tracks'), store.all('folders'), store.all('shows'), store.all('sets'), store.all('versions'),
+      store.all('playlists'),
       store.settings(),
     ])
     for (const track of tracks) library.tracks.set(track.id, track)
     for (const folder of folders) library.folders.set(folder.id, folder)
     for (const { id, file } of versions) library.setOpener(VERSIONS, id, async () => file)
-    library.state = { ...library.state, shows, sets, settings, isTemporary: store.isTemporary }
+    library.state = { ...library.state, shows, sets, playlists, settings, isTemporary: store.isTemporary }
     library.updateRest()
     for (const folder of folders) void library.readFolder(folder)
     return library
@@ -208,6 +212,8 @@ export class Library {
     this.forgetFile(id)
     await this.keep(this.store.remove('tracks', [id]))
     await this.keep(this.store.remove('versions', [id]))
+    for (const { id: playlist, tracks } of this.state.playlists)
+      if (tracks.includes(id)) await this.changePlaylist(playlist, ({ tracks }) => ({ tracks: remove(tracks, [id]) }))
   }
 
   /** Adds a version made from a track, or replaces the one with this id. */
@@ -286,11 +292,32 @@ export class Library {
     await this.noteChange()
   }
 
+  async savePlaylist(playlist: Playlist) {
+    const others = this.state.playlists.filter(({ id }) => id !== playlist.id)
+    this.state = { ...this.state, playlists: [...others, playlist] }
+    this.publish()
+    await this.keep(this.store.put('playlists', [playlist]))
+    await this.noteChange()
+  }
+
+  /** `change` gets the playlist as it is now. */
+  async changePlaylist(id: string, change: (now: Playlist) => Partial<Pick<Playlist, 'name' | 'tracks'>>) {
+    const now = this.state.playlists.find((playlist) => playlist.id === id)
+    if (now) await this.savePlaylist({ ...now, ...change(now) })
+  }
+
+  async removePlaylist(id: string) {
+    this.state = { ...this.state, playlists: this.state.playlists.filter((playlist) => playlist.id !== id) }
+    this.publish()
+    await this.keep(this.store.remove('playlists', [id]))
+    await this.noteChange()
+  }
+
   async backup(): Promise<Blob> {
     await this.changeSettings({ backedUpAt: Date.now() })
-    const { shows, sets, settings } = this.state
+    const { shows, sets, playlists, settings } = this.state
     const tracks = [...this.tracks.values()]
-    return new Blob([writeBackup({ tracks, shows, sets, settings })], { type: 'application/json' })
+    return new Blob([writeBackup({ tracks, shows, sets, playlists, settings })], { type: 'application/json' })
   }
 
   /** Adds what the backup has to what is here. False if it is not a backup. */
@@ -305,10 +332,14 @@ export class Library {
     const shows = new Map([...old, ...this.state.shows].map((show) => [show.id, show]))
     // What is here may be newer than the backup, so it stays.
     const sets = [...new Map([...backup.sets, ...this.state.sets].map((set) => [set.id, set])).values()]
-    this.state = { ...this.state, shows: [...shows.values()], sets }
+    const playlists = [
+      ...new Map([...backup.playlists, ...this.state.playlists].map((playlist) => [playlist.id, playlist])).values(),
+    ]
+    this.state = { ...this.state, shows: [...shows.values()], sets, playlists }
     this.publish()
     await this.keep(this.store.put('shows', [...shows.values()]))
     await this.keep(this.store.put('sets', sets))
+    await this.keep(this.store.put('playlists', playlists))
     const { lowestBpm, evenVolume } = backup.settings
     await this.changeSettings({ lowestBpm, evenVolume })
     void this.readTracks()

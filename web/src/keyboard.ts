@@ -31,7 +31,7 @@ export const shortcut = (code: string) => SHORTCUTS.find((s) => s.code === code)
 const isBusy = (target: EventTarget | null) =>
   document.querySelector('dialog[open]') !== null ||
   (target instanceof HTMLElement &&
-    target.closest('input:not([type=range]), textarea, select, [contenteditable], [role=combobox], [role=listbox]') !== null)
+    target.closest('input:not([type=range], [type=checkbox]), textarea, select, [contenteditable], [role=combobox], [role=listbox]') !== null)
 
 export function useShortcuts(run: (deck: DeckId, action: DeckAction) => void) {
   useEffect(() => {

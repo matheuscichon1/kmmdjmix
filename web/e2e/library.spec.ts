@@ -159,7 +159,7 @@ test('suggests what fits the deck, and why', async ({ page }) => {
   }
   await page.getByRole('button', { name: 'Carregar Agora no deck A' }).click()
   await page.getByRole('radio', { name: 'Combinam com A' }).click()
-  expect((await row(page, 'Vizinha').getByRole('cell').nth(1).boundingBox())!.width).toBeGreaterThan(150)
+  expect((await row(page, 'Vizinha').getByRole('cell').nth(2).boundingBox())!.width).toBeGreaterThan(150)
   await expect(row(page, 'Vizinha')).toContainText('Tom sobe · +2 BPM')
   await expect(row(page, 'Choque')).toHaveCount(0)
   await expect(row(page, 'Agora')).toHaveCount(0)

@@ -28,6 +28,7 @@ const isAbort = (error: unknown) => error instanceof DOMException && error.name 
 export function RekordboxDialog({ state, library, set, onClose }: Props) {
   const { settings, tracks, folders } = state
   const sets = useMemo(() => state.sets.filter(({ items }) => items.length > 0), [state.sets])
+  const lists = useMemo(() => state.playlists.filter(({ tracks }) => tracks.length > 0), [state.playlists])
   const [choice, setChoice] = useState(set && set.items.length > 0 ? set.id : ALL)
   const [memory, setMemory] = useState(true)
   const [suggested, setSuggested] = useState(true)
@@ -45,10 +46,16 @@ export function RekordboxDialog({ state, library, set, onClose }: Props) {
 
   const byId = useMemo(() => new Map(tracks.map((track) => [track.id, track])), [tracks])
   const chosenSets = choice === ALL ? sets : sets.filter(({ id }) => id === choice)
+  const chosenLists = choice === ALL ? lists : lists.filter(({ id }) => id === choice)
+  /** What rekordbox shows as playlists: a set is one too. */
+  const playlists = [
+    ...chosenSets.map(({ name, items }) => ({ name, tracks: items.map(({ track }) => track) })),
+    ...chosenLists.map(({ name, tracks }) => ({ name, tracks })),
+  ]
   const chosen =
     choice === ALL
       ? tracks
-      : [...new Set(chosenSets.flatMap(({ items }) => items.map(({ track }) => track)))].flatMap(
+      : [...new Set(playlists.flatMap(({ tracks }) => tracks))].flatMap(
           (id) => byId.get(id) ?? [],
         )
   const files = useMemo(() => findFiles(tracks, folders), [tracks, folders])
@@ -125,7 +132,6 @@ export function RekordboxDialog({ state, library, set, onClose }: Props) {
         points: points.get(track.id) ?? [],
       })
     }
-    const playlists = chosenSets.map(({ name, items }) => ({ name, tracks: items.map(({ track }) => track) }))
     const xml = writeXml(entries, playlists, { memory, mp3Shift: settings.mp3Shift })
     const problem = await saveFile(new Blob([xml], { type: 'application/xml' }), 'rekordbox.xml')
     if (problem) return setMessage(problem)
@@ -149,14 +155,15 @@ export function RekordboxDialog({ state, library, set, onClose }: Props) {
       <DialogHeader title="Levar para o rekordbox" onOpenChange={close} />
       <div className="form">
         <p className="hint">
-          Leva BPM, tom, grid, cues, loops e a ordem do set. As transições e os efeitos ficam só aqui.
+          Leva BPM, tom, grid, cues, loops e a ordem dos sets e das playlists. As transições e os efeitos ficam só aqui.
         </p>
         <Selector
           label="O que levar"
           value={choice}
           options={[
-            ...sets.map(({ id, name }) => ({ value: id, label: name })),
-            { value: ALL, label: sets.length > 0 ? 'A biblioteca toda, com os sets' : 'A biblioteca toda' },
+            ...sets.map(({ id, name }) => ({ value: id, label: `Set: ${name}` })),
+            ...lists.map(({ id, name }) => ({ value: id, label: `Playlist: ${name}` })),
+            { value: ALL, label: sets.length + lists.length > 0 ? 'A biblioteca toda, com sets e playlists' : 'A biblioteca toda' },
           ]}
           onChange={(value: string) => setChoice(value)}
         />

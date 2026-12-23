@@ -11,6 +11,7 @@ import { DecodeError } from './audio/decode'
 import type { DeckId } from './audio/protocol'
 import type { Waveform } from './audio/waveform'
 import { MovingWaveform, OverviewWaveform } from './DeckWaveform'
+import { droppedTracks } from './drag'
 import { clock, formatBpm, parseBpm } from './format'
 import { FxStrip } from './FxStrip'
 import type { DeckAction } from './keyboard'
@@ -70,13 +71,15 @@ type Props = {
   track: Track | undefined
   /** Adds a file to the library. Undefined when it cannot be read. */
   onFile: (file: File) => Promise<Track | undefined>
+  /** A track of the library, dragged here from the list. */
+  onFind: (id: string) => Track | undefined
   onOpen: (id: string) => Promise<File | null>
   onLoaded: (id: string) => void
   onEdit: (id: string, edit: TrackEdit) => void
   onSound: (sounding: Sounding) => void
 }
 
-export function DeckPanel({ ref, id, client, isGuarded, track, onFile, onOpen, onLoaded, onEdit, onSound }: Props) {
+export function DeckPanel({ ref, id, client, isGuarded, track, onFile, onFind, onOpen, onLoaded, onEdit, onSound }: Props) {
   const state = useDeckState(client, id)
   const [wave, setWave] = useState<Waveform>()
   const [loads, setLoads] = useState(0)
@@ -140,7 +143,7 @@ export function DeckPanel({ ref, id, client, isGuarded, track, onFile, onOpen, o
   function drop(event: DragEvent) {
     event.preventDefault()
     setDragging(false)
-    void load(event.dataTransfer.files[0])
+    void load(onFind(droppedTracks(event)[0] ?? '') ?? event.dataTransfer.files[0])
   }
 
   const bpm = track?.bpm ?? null

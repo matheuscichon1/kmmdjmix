@@ -1,9 +1,17 @@
 import { DEFAULT_SETTINGS } from './types'
 import type { DjSet } from '../set/types'
+import type { Playlist } from './playlists'
 import type { Folder, Settings, Show, Track, VersionFile } from './types'
 
-const VERSION = 3
-export type Stores = { tracks: Track; folders: Folder; shows: Show; sets: DjSet; versions: VersionFile }
+const VERSION = 4
+export type Stores = {
+  tracks: Track
+  folders: Folder
+  shows: Show
+  sets: DjSet
+  versions: VersionFile
+  playlists: Playlist
+}
 
 const done = <T>(request: IDBRequest<T>) =>
   new Promise<T>((resolve, reject) => {
@@ -46,6 +54,7 @@ export class BrowserStore implements Store {
       }
       if (oldVersion < 2) db.createObjectStore('sets', { keyPath: 'id' })
       if (oldVersion < 3) db.createObjectStore('versions', { keyPath: 'id' })
+      if (oldVersion < 4) db.createObjectStore('playlists', { keyPath: 'id' })
     }
     return new BrowserStore(await done(request))
   }

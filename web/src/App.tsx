@@ -20,9 +20,11 @@ import { Recorder } from './Recorder'
 import { ShortcutsDialog } from './ShortcutsDialog'
 import { SetView } from './set/SetView'
 import type { SetHandle } from './set/SetView'
+import { newItem, newSet } from './set/types'
 import type { DjSet } from './set/types'
 import { TrackList } from './TrackList'
 import { deckThemes } from './theme'
+import type { Playlist } from './library/playlists'
 import { useLibrary } from './useLibrary'
 import { useShowLog } from './useShowLog'
 import { useStage } from './useStage'
@@ -156,6 +158,13 @@ function Desk({ client, library }: { client: EngineClient; library: Library }) {
   const [setId, setSetId] = useState<string>()
   const currentSet = state.sets.find(({ id }) => id === setId) ?? newest(state.sets)
   const setView = useRef<SetHandle>(null)
+  function makeSet({ name, tracks }: Playlist) {
+    const ready = tracks.filter((id) => (byId.get(id)?.seconds ?? 0) > 0)
+    const made = { ...newSet(name), items: ready.map(newItem) }
+    void library.saveSet(made)
+    setSetId(made.id)
+    setScreen('set')
+  }
   const deckPlaying = useRef(false)
   const notePreview = useCallback(
     (playing: boolean) => library.setPlaying('set', playing),
@@ -213,6 +222,7 @@ function Desk({ client, library }: { client: EngineClient; library: Library }) {
         isGuarded={stage.locked}
         track={trackOn(id)}
         onFile={async (file) => (await library.addFiles([file]))[0]}
+        onFind={(track) => byId.get(track)}
         onOpen={(track) => library.getFile(track)}
         onLoaded={(track) => setOnDecks((all) => ({ ...all, [id]: track }))}
         onEdit={(track, edit) => void library.edit(track, edit)}
@@ -280,6 +290,7 @@ function Desk({ client, library }: { client: EngineClient; library: Library }) {
       <TrackList
         set={currentSet}
         onAdd={isSet ? (track) => setView.current?.add(track) : undefined}
+        onMakeSet={stage.on ? undefined : makeSet}
         library={library}
         state={state}
         onDecks={onDecks}

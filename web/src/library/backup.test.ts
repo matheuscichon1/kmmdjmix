@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
 import { needsBackup, readBackup, writeBackup } from './backup'
 import { newItem, newSet } from '../set/types'
+import { newPlaylist } from './playlists'
 import { DEFAULT_SETTINGS } from './types'
 import { newVersion } from '../version/version'
 
@@ -13,22 +14,25 @@ const track = {
 const edit = { ...track, id: 'b', version: newVersion(track) }
 const even = { ...track, id: 'c', version: { ...newVersion(track), even: { beats: [0.5, 1, 1.49], bpm: 120.5 } } }
 const set = { ...newSet('Sábado'), items: [newItem('a')] }
+const playlist = newPlaylist([], ['a', 'b'])
 
 test('a backup comes back as it was', () => {
-  const backup = { tracks: [track, edit, even], shows: [], sets: [set], settings: DEFAULT_SETTINGS }
+  const backup = { tracks: [track, edit, even], shows: [], sets: [set], playlists: [playlist], settings: DEFAULT_SETTINGS }
   expect(readBackup(writeBackup(backup))).toEqual(backup)
 })
 
-test('reads backups from before there were sets', () => {
-  const { sets: _, ...old } = JSON.parse(writeBackup({ tracks: [track], shows: [], sets: [set], settings: DEFAULT_SETTINGS }))
+test('reads backups from before there were sets and playlists', () => {
+  const { sets: _, playlists: __, ...old } = JSON.parse(writeBackup({ tracks: [track], shows: [], sets: [set], playlists: [playlist], settings: DEFAULT_SETTINGS }))
   expect(readBackup(JSON.stringify(old))?.sets).toEqual([])
+  expect(readBackup(JSON.stringify(old))?.playlists).toEqual([])
 })
 
 test('refuses anything else', () => {
-  const good = JSON.parse(writeBackup({ tracks: [track], shows: [], sets: [set], settings: DEFAULT_SETTINGS }))
+  const good = JSON.parse(writeBackup({ tracks: [track], shows: [], sets: [set], playlists: [playlist], settings: DEFAULT_SETTINGS }))
   for (const bad of [
     'x', 'null', '{}',
     JSON.stringify({ ...good, tracks: [{ ...even, version: { ...even.version, even: { beats: [1, 0.5], bpm: 120 } } }] }),
+    JSON.stringify({ ...good, playlists: [{ ...playlist, tracks: [1] }] }),
     JSON.stringify({ ...good, app: 'outro' }),
     JSON.stringify({ ...good, version: 99 }),
     JSON.stringify({ ...good, tracks: [{ id: 'a' }] }),
